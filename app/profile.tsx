@@ -16,14 +16,21 @@ import * as ImagePicker from 'expo-image-picker'
 import {
   Avatar,
   BottomSheet,
+  Card,
+  EmptyState,
+  ErrorState,
   GlassCard,
+  ListRow,
   Pill,
   PrimaryButton,
   ScreenContainer,
+  ScreenHeader,
   SecondaryButton,
+  SectionHeader,
   Skeleton,
+  StatTile,
 } from '@/components/ui'
-import { Colors, Radii, Spacing, TouchTargets, Typography } from '@/theme/tokens'
+import { Colors, Radii, Spacing, TouchTargets, TypeScale, Typography } from '@/theme/tokens'
 import { riderRequest } from '@/lib/riderApi'
 import { signOut } from '@/lib/riderAuth'
 import { useRiderSession } from '@/context/RiderSession'
@@ -322,19 +329,10 @@ export default function ProfileScreen() {
 
   return (
     <ScreenContainer scrollable={false}>
-      <View style={styles.topBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={Spacing.sm}
-          onPress={() => router.back()}
-          style={styles.backBtn}
-        >
-          <ChevronLeft size={22} color={Colors.text} />
-        </Pressable>
-        <Text style={styles.topTitle}>Rider Profile & Garage</Text>
-        <View style={styles.topSpacer} />
-      </View>
+      <ScreenHeader
+        title="Rider Profile & Garage"
+        onBack={() => router.back()}
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -347,13 +345,11 @@ export default function ProfileScreen() {
             <Skeleton height={120} borderRadius={Radii.card} />
           </View>
         ) : error ? (
-          <GlassCard style={styles.stateCard}>
-            <Text style={styles.errorTitle}>Could not load profile</Text>
-            <Text style={styles.bodyText} numberOfLines={2}>
-              {error}
-            </Text>
-            <SecondaryButton title="Retry" onPress={loadProfile} />
-          </GlassCard>
+          <ErrorState
+            title="Could not load profile"
+            message={error}
+            onRetry={loadProfile}
+          />
         ) : (
           <View style={styles.sectionGap}>
             {!!notice && (
@@ -404,44 +400,45 @@ export default function ProfileScreen() {
                 </View>
               </View>
 
-              <View style={styles.statsRow}>
-                <View style={styles.statBox}>
-                  <Text style={styles.statVal}>{data?.stats.ridesCount ?? 0}</Text>
-                  <Text style={styles.statLabel}>Rides</Text>
+              <View style={styles.statsTilesRow}>
+                <View style={styles.statTileWrap}>
+                  <StatTile
+                    label="Rides"
+                    value={data?.stats.ridesCount ?? 0}
+                    tone="lime"
+                  />
                 </View>
-                <View style={styles.statDivider} />
-                <View style={styles.statBox}>
-                  <Text style={styles.statVal}>{distanceValue}</Text>
-                  <Text style={styles.statLabel}>{unitsLabel}</Text>
+                <View style={styles.statTileWrap}>
+                  <StatTile
+                    label={unitsLabel}
+                    value={distanceValue}
+                    tone="blue"
+                  />
                 </View>
-                <View style={styles.statDivider} />
-                <View style={styles.statBox}>
-                  <Text style={styles.statVal}>{data?.stats.totalHours ?? 0}</Text>
-                  <Text style={styles.statLabel}>Hours</Text>
+                <View style={styles.statTileWrap}>
+                  <StatTile
+                    label="Hours"
+                    value={data?.stats.totalHours ?? 0}
+                    tone="green"
+                  />
                 </View>
               </View>
             </GlassCard>
 
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>Garage</Text>
-              <SecondaryButton
-                title="Add bike"
-                onPress={openAddBike}
-                style={styles.compactBtn}
-              />
-            </View>
+            <SectionHeader
+              title="Garage"
+              actionLabel="Add bike"
+              onAction={openAddBike}
+            />
 
             {!data?.bikes.length ? (
-              <GlassCard style={styles.stateCard}>
-                <Text style={styles.cardTitle}>No bikes in garage</Text>
-                <Text style={styles.bodyText} numberOfLines={2}>
-                  Add your motorcycle to display it on pack rides.
-                </Text>
-                <PrimaryButton
-                  title="Add your first bike"
-                  onPress={openAddBike}
-                />
-              </GlassCard>
+              <EmptyState
+                icon={<Bike size={Spacing.xl} color={Colors.lime} />}
+                title="No bikes in garage"
+                description="Add your motorcycle to display it on pack rides."
+                actionLabel="Add your first bike"
+                onAction={openAddBike}
+              />
             ) : (
               data.bikes.map((bike) => (
                 <GlassCard key={bike.id} style={styles.bikeCard}>
@@ -491,7 +488,7 @@ export default function ProfileScreen() {
                       onPress={() => handleDeleteBike(bike.id)}
                       style={styles.iconDeleteBtn}
                     >
-                      <Trash2 size={18} color={Colors.red} />
+                      <Trash2 size={18} color={Colors.violet} />
                     </Pressable>
                   </View>
                 </GlassCard>
@@ -524,59 +521,35 @@ export default function ProfileScreen() {
             </View>
 
             <Text style={styles.sectionTitle}>Preferences</Text>
-            <GlassCard style={styles.prefsCard}>
-              <View style={styles.prefRow}>
-                <View style={styles.prefTextCol}>
-                  <Text style={styles.prefLabel}>Ride sound (25% fade)</Text>
-                  <Text style={styles.prefSub} numberOfLines={1}>
-                    Off by default · fades smoothly to 25%
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.soundEnabled}
-                  onValueChange={(v) => void updatePref('soundEnabled', v)}
-                  trackColor={{ false: Colors.cardHover, true: Colors.lime }}
-                  thumbColor={Colors.text}
-                />
-              </View>
-
+            <Card variant="flat" padded={false}>
+              <ListRow
+                title="Ride sound (25% fade)"
+                subtitle="Off by default · fades smoothly to 25%"
+                toggle={{
+                  value: prefs.soundEnabled,
+                  onValueChange: (v) => void updatePref('soundEnabled', v),
+                }}
+              />
               <View style={styles.prefDivider} />
-
-              <View style={styles.prefRow}>
-                <View style={styles.prefTextCol}>
-                  <Text style={styles.prefLabel}>Haptic feedback</Text>
-                  <Text style={styles.prefSub} numberOfLines={1}>
-                    Tactile confirmation on alerts
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.hapticsEnabled}
-                  onValueChange={(v) => void updatePref('hapticsEnabled', v)}
-                  trackColor={{ false: Colors.cardHover, true: Colors.lime }}
-                  thumbColor={Colors.text}
-                />
-              </View>
-
+              <ListRow
+                title="Haptic feedback"
+                subtitle="Tactile confirmation on alerts"
+                toggle={{
+                  value: prefs.hapticsEnabled,
+                  onValueChange: (v) => void updatePref('hapticsEnabled', v),
+                }}
+              />
               <View style={styles.prefDivider} />
-
-              <View style={styles.prefRow}>
-                <View style={styles.prefTextCol}>
-                  <Text style={styles.prefLabel}>Notifications</Text>
-                  <Text style={styles.prefSub} numberOfLines={1}>
-                    Pack invites, hazards, and settlements
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.notificationsEnabled}
-                  onValueChange={(v) => void updatePref('notificationsEnabled', v)}
-                  trackColor={{ false: Colors.cardHover, true: Colors.lime }}
-                  thumbColor={Colors.text}
-                />
-              </View>
-
+              <ListRow
+                title="Notifications"
+                subtitle="Pack invites, hazards, and settlements"
+                toggle={{
+                  value: prefs.notificationsEnabled,
+                  onValueChange: (v) => void updatePref('notificationsEnabled', v),
+                }}
+              />
               <View style={styles.prefDivider} />
-
-              <View style={styles.prefRow}>
+              <View style={styles.prefRowPadded}>
                 <Text style={styles.prefLabel}>Distance units</Text>
                 <View style={styles.chipRow}>
                   {(['km', 'mi'] as const).map((u) => (
@@ -601,10 +574,8 @@ export default function ProfileScreen() {
                   ))}
                 </View>
               </View>
-
               <View style={styles.prefDivider} />
-
-              <View style={styles.prefRow}>
+              <View style={styles.prefRowPadded}>
                 <Text style={styles.prefLabel}>Map style</Text>
                 <View style={styles.chipRow}>
                   {(['dark', 'satellite'] as const).map((m) => (
@@ -629,7 +600,7 @@ export default function ProfileScreen() {
                   ))}
                 </View>
               </View>
-            </GlassCard>
+            </Card>
 
             <Text style={styles.sectionTitle}>Account</Text>
             <View style={styles.accountActions}>
@@ -760,9 +731,26 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     gap: Spacing.sm,
   },
+  statsTilesRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+  },
+  statTileWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  prefRowPadded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    minHeight: TouchTargets.minTouch,
+  },
   errorTitle: {
-    ...Typography.headline,
-    color: Colors.red,
+    ...TypeScale.headline,
+    color: Colors.violet,
   },
   guestBanner: {
     padding: Spacing.md,
@@ -976,17 +964,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   deleteAccountText: {
-    ...Typography.body,
-    color: Colors.red,
-    fontWeight: '600',
+    ...TypeScale.body,
+    color: Colors.violet,
   },
   sheetBody: {
     gap: Spacing.sm,
     paddingBottom: Spacing.md,
   },
   errorText: {
-    ...Typography.caption,
-    color: Colors.red,
+    ...TypeScale.caption,
+    color: Colors.violet,
   },
   input: {
     ...Typography.body,
@@ -1011,7 +998,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   removePhotoText: {
-    ...Typography.caption,
-    color: Colors.red,
+    ...TypeScale.caption,
+    color: Colors.violet,
   },
 })
