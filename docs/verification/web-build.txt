@@ -1,0 +1,62 @@
+
+> motosync-mobile@1.0.0 build:web
+> expo export --platform web
+
+env: load .env.local .env
+env: export EXPO_PUBLIC_API_BASE_URL EXPO_PUBLIC_DEMO_MODE EXPO_PUBLIC_SUPABASE_ANON_KEY EXPO_PUBLIC_SUPABASE_URL VITE_APP_URL VITE_DEFAULT_CURRENCY VITE_GEMINI_API_KEY VITE_GEMINI_MODEL VITE_R2_PUBLIC_BASE_URL VITE_SUPABASE_ANON_KEY VITE_SUPABASE_URL VERCEL_OIDC_TOKEN
+Starting Metro Bundler
+
+Static rendering is enabled. Learn more: https://docs.expo.dev/router/web/static-rendering/
+| (node:11524) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:11524) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+λ Bundled 36608ms node_modules\expo\node_modules\@expo\cli\node_modules\@expo\router-server\node\render.js (3960 modules)
+[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect.
+Web Bundled 39932ms node_modules\expo-router\entry.js (3787 modules)
+
+› web bundles (19):
+_expo/static/js/web/__common-1770b290aaa5e8a97dd10c7a74ea3965.js (3.7MB)
+_expo/static/js/web/__expo-metro-runtime-a211b47187055e837b51d412a760fd93.js (10KB)
+_expo/static/js/web/_layout-4954e3777d2651f0cab40dbb4b6f106b.js (25KB)
+_expo/static/js/web/_layout-edc76dcef4c8453b398242eb773a734d.js (818B)
+_expo/static/js/web/[code]-4f0c5447e2bb8c14ba1b4283f3003691.js (241B)
+_expo/static/js/web/[id]-2e7a78713912f173a6307f6902b61e2a.js (15KB)
+_expo/static/js/web/auth-53933d338d264bafbef16e65fbac81b9.js (7KB)
+_expo/static/js/web/Battery-83c3f21802687ca6a867e94a9b3188a8.js (3.9KB)
+_expo/static/js/web/discover-87f34a13fc27c1242e0ed44245a5686f.js (24KB)
+_expo/static/js/web/entry-008e5e58eee60f3b11737ee29026ef61.js (1.1MB)
+_expo/static/js/web/home-094d642fcb82c6d502414c4991d55a0c.js (37KB)
+_expo/static/js/web/index-0087fd2b528547f4ed5d812c95cdc81b.js (47KB)
+_expo/static/js/web/index-e37be417d65bdc27b9577fa73f3b5e5e.js (241B)
+_expo/static/js/web/notifications-08ab88c6b9d3063b39dbc15dfae0c5ac.js (4.2KB)
+_expo/static/js/web/onboarding-d550e32b21d56a2022057a0c62d0133a.js (6.4KB)
+_expo/static/js/web/pack-8d41fce64ed02f615f44983096922652.js (93KB)
+_expo/static/js/web/profile-aa8d2f96c837f333741398bf727166d8.js (17KB)
+_expo/static/js/web/rides-5bbb366c24b1c79a1b0ff8cbc857b7fb.js (22KB)
+_expo/static/js/web/splits-15405d2995e3ebbbc198fa232f284b1c.js (32KB)
+
+› Static routes (20):
+/auth (36KB)
+/join (42KB)
+/home (41KB)
+/pack (37KB)
+/ (index) (36KB)
+/rides (36KB)
+/splash (36KB)
+/splits (37KB)
+/profile (37KB)
+/_sitemap (27KB)
+/discover (39KB)
+/ride/[id] (36KB)
+/onboarding (38KB)
+/+not-found (27KB)
+/(tabs)/home (41KB)
+/(tabs)/pack (37KB)
+/join/[code] (42KB)
+/notifications (37KB)
+/(tabs)/splits (37KB)
+/(tabs)/discover (39KB)
+
+Exported: dist
+Exit code 0

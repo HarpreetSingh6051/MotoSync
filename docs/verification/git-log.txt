@@ -1,0 +1,5 @@
+13f7675 kixup-rider-app: task6 - exclude component preview from release routes
+f79deed kixup-rider-app: task2 - admit live participation before map navigation
+4084a4f kixup-rider-app: task1 - align Expo SDK dependencies and configuration
+969b033 Merge branch 'ui-redesign' into main
+e1b911f ui: step 14 - add redesign verification report

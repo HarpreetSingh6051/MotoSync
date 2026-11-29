@@ -1,0 +1,25 @@
+
+> motosync-mobile@1.0.0 test
+> node --test scripts/rider-api.test.mjs scripts/session-storage.test.mjs
+
+✔ signed out calls do not reach the network (7.9157ms)
+✔ native stores only refresh in the vault and sends access token on rider calls (11.9461ms)
+✔ parallel expired requests share one refresh and retry with the rotated token (19.8809ms)
+✔ invalid refreshed credentials clear the session (7.9569ms)
+✔ rate limits expose the retry delay without automatically retrying (3.8423ms)
+✔ browser auth never writes a token to the native vault (2.4496ms)
+✔ action body, maintenance, invalid payload and offline failures remain observable (10.4443ms)
+✔ web static rendering never touches browser storage (219.5504ms)
+✔ native storage persists without a browser window (59.4646ms)
+✔ browser storage persists normally (20.3289ms)
+✔ missing API configuration never falls through to production (25.4024ms)
+✔ API paths use the configured environment (13.4743ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2071.5097
+Exit code 0

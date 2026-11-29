@@ -1,0 +1,7 @@
+{
+  "scope": "Tracked app/components/lib TS and TSX excluding /_dev. Counts matching lines, not semantic violations.",
+  "beforeHex": 79,
+  "afterHex": 79,
+  "beforeSizes": 360,
+  "afterSizes": 360
+}
