@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto'
 import { demoMode } from '@/lib/environment'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -254,6 +255,7 @@ function LivePackScreen() {
 
   const socketRef = useRef<ReturnType<typeof createPackSocket>>(null)
   const sosTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const sosOperationRef = useRef<string | null>(null)
   const sosStartRef = useRef<number>(0)
 
   const pack = packQuery.data?.pack ?? null
@@ -390,7 +392,7 @@ function LivePackScreen() {
   }, [packId, connectSocket])
 
   // Battery-aware location tracking + cleanup
-  const startLocationWatch = useCallback(async () => {
+  const startLocationWatch = useCallback(async (signal: AbortSignal) => {
     if (!packId) return () => {}
     let batterySub: { remove: () => void } | null = null
     let locationSub: { remove: () => void } | null = null
@@ -402,7 +404,7 @@ function LivePackScreen() {
     const throttle = batteryThrottleMs(currentBat)
 
     const emitPosition = (lat: number, lng: number, heading: number, speedMps: number | null, bat: number | null) => {
-      if (!active) return
+      if (!active || signal.aborted) return
       setSelfCoords({ lat, lng })
       setSelfHeading(Number.isFinite(heading) ? heading : 0)
       const speedKmh = speedMps != null && speedMps >= 0 ? Math.round(speedMps * 3.6) : 0
@@ -499,11 +501,14 @@ function LivePackScreen() {
   }, [packId])
 
   useEffect(() => {
+    const controller = new AbortController()
     let cleanup: (() => void) | undefined
-    startLocationWatch().then((fn) => {
-      cleanup = fn
+    startLocationWatch(controller.signal).then((fn) => {
+      if (controller.signal.aborted) fn()
+      else cleanup = fn
     })
     return () => {
+      controller.abort()
       cleanup?.()
     }
   }, [startLocationWatch])
@@ -582,12 +587,15 @@ function LivePackScreen() {
         }
         setSosCountdown(null)
         triggerHaptic('heavy')
-        socketRef.current?.emit('sos_alert', {
-          packId,
-          lat: selfCoords?.lat,
-          lng: selfCoords?.lng,
-        })
-        setBannerAlert('SOS alert sent to your entire pack!')
+        sosOperationRef.current ??= randomUUID()
+        setBannerAlert('Sending SOS…')
+        void riderRequest('sos', {
+          id: sosOperationRef.current, rideId: packId,
+          lat: selfCoords?.lat, lng: selfCoords?.lng,
+        }).then(() => {
+          setBannerAlert('SOS received by the server.')
+          sosOperationRef.current = null
+        }).catch(() => setBannerAlert('SOS not delivered. Hold SOS to retry.'))
       } else {
         const nextStep = elapsed < 350 ? 3 : elapsed < 700 ? 2 : 1
         setSosCountdown(nextStep)

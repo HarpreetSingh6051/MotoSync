@@ -1,3 +1,5 @@
+import { useRiderSession } from '@/context/RiderSession'
+import { riderRequest } from '@/lib/riderApi'
 import React, { useEffect, useState } from 'react'
 import { Linking, Modal, Platform, StyleSheet, Text, Vibration, View } from 'react-native'
 import { useRouter, type Href } from 'expo-router'
@@ -9,6 +11,9 @@ import { subscribeSosAlert, type SosAlertPayload } from '@/lib/notifications'
 
 export function SosAlertOverlay() {
   const router = useRouter()
+  const { session } = useRiderSession()
+  const [message, setMessage] = useState('')
+
   const [alert, setAlert] = useState<SosAlertPayload | null>(null)
 
   useEffect(() => {
@@ -30,7 +35,7 @@ export function SosAlertOverlay() {
         Vibration.cancel()
       }
     }
-  }, [alert])
+  }, [alert?.id])
 
   if (!alert) return null
 
@@ -65,7 +70,7 @@ export function SosAlertOverlay() {
       transparent={false}
       animationType="fade"
       statusBarTranslucent
-      onRequestClose={() => setAlert(null)}
+      onRequestClose={() => {}}
     >
       <View style={styles.root}>
         <View style={styles.badge}>
@@ -76,8 +81,12 @@ export function SosAlertOverlay() {
           {alert.riderName}
         </Text>
         <Text style={styles.distance}>{distanceText}</Text>
+        {!!message && <Text style={styles.distance} numberOfLines={2}>{message}</Text>}
 
         <View style={styles.actions}>
+          {alert.canResolve && <SecondaryButton title="Resolve SOS" onPress={() => {
+            void riderRequest(`sos/${alert.id}/resolve`, {}).then(() => { setAlert(null); setMessage("") }).catch(() => setMessage("Could not resolve SOS. Tap Resolve to retry."))
+          }} />}
           <PrimaryButton
             title="Navigate to rider"
             icon={<Navigation size={18} color={Colors.background} />}
@@ -90,7 +99,9 @@ export function SosAlertOverlay() {
           />
           <SecondaryButton
             title="Acknowledge"
-            onPress={() => setAlert(null)}
+            onPress={() => {
+              void riderRequest(`sos/${alert.id}/acknowledge`, {}).then(() => setMessage('Acknowledgement received.')).catch(() => setMessage('Not delivered. Tap Acknowledge to retry.'))
+            }}
           />
         </View>
       </View>

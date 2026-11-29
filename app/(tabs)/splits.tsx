@@ -365,7 +365,7 @@ function LiveExpensesScreen() {
     }
     const splitIds = selectedRiderIds.length ? selectedRiderIds : [myId]
     if (splitMode === 'custom' && Math.abs(customSplitSum - num) > 0.05) {
-      setFormError(`Custom splits (${prefix}${customSplitSum.toFixed(0)}) must equal ${prefix}${num.toFixed(0)}.`)
+      setFormError(`Custom splits (${prefix}${customSplitSum.toFixed(2)}) must equal ${prefix}${num.toFixed(2)}.`)
       return
     }
     const splits =
@@ -486,7 +486,7 @@ function LiveExpensesScreen() {
                   </View>
                   <Text style={liveStyles.oweValue}>
                     {prefix}
-                    {(balancesQuery.data?.youOwe ?? 0).toFixed(0)}
+                    {(balancesQuery.data?.youOwe ?? 0).toFixed(2)}
                   </Text>
                 </View>
                 <View style={liveStyles.divider} />
@@ -497,7 +497,7 @@ function LiveExpensesScreen() {
                   </View>
                   <Text style={liveStyles.owedValue}>
                     {prefix}
-                    {(balancesQuery.data?.youAreOwed ?? 0).toFixed(0)}
+                    {(balancesQuery.data?.youAreOwed ?? 0).toFixed(2)}
                   </Text>
                 </View>
               </View>
@@ -544,10 +544,10 @@ function LiveExpensesScreen() {
                       ? { name: item.fromName, avatarUrl: item.fromAvatarUrl }
                       : { name: item.toName, avatarUrl: item.toAvatarUrl }
                     const statement = isOwedToMe
-                      ? `${item.fromName} owes you ${prefix}${item.amount.toFixed(0)}`
+                      ? `${item.fromName} owes you ${prefix}${item.amount.toFixed(2)}`
                       : isMeOwing
-                        ? `You owe ${item.toName} ${prefix}${item.amount.toFixed(0)}`
-                        : `${item.fromName} owes ${item.toName} ${prefix}${item.amount.toFixed(0)}`
+                        ? `You owe ${item.toName} ${prefix}${item.amount.toFixed(2)}`
+                        : `${item.fromName} owes ${item.toName} ${prefix}${item.amount.toFixed(2)}`
 
                     return (
                       <Card
@@ -617,12 +617,12 @@ function LiveExpensesScreen() {
                             </View>
                             <Text style={liveStyles.captionText} numberOfLines={1}>
                               Paid by {exp.payerName} · {prefix}
-                              {exp.perRiderShare.toFixed(0)}/rider
+                              {exp.perRiderShare.toFixed(2)}/rider
                             </Text>
                           </View>
                           <Text style={liveStyles.amountTag}>
                             {prefix}
-                            {exp.amount.toFixed(0)}
+                            {exp.amount.toFixed(2)}
                           </Text>
                         </View>
                       </Card>
@@ -797,7 +797,7 @@ function LiveExpensesScreen() {
                 })}
                 {customMismatch && (
                   <Text style={liveStyles.errorText}>
-                    Split total ({prefix}{customSplitSum.toFixed(0)}) must equal {prefix}{totalAmountNum.toFixed(0)}
+                    Split total ({prefix}{customSplitSum.toFixed(2)}) must equal {prefix}{totalAmountNum.toFixed(2)}
                   </Text>
                 )}
               </View>

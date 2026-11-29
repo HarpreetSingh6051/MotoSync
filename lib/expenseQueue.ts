@@ -66,9 +66,11 @@ export async function submitExpenseToApi(
       headers: { Authorization: `Bearer ${token}` },
       body: form,
     });
+    if (!upRes.ok) throw new Error("Receipt upload failed. Retry the expense.");
     if (upRes.ok) {
       const upJson = await upRes.json().catch(() => null);
-      receiptUrl = upJson?.url ?? null;
+      if (!upJson?.path) throw new Error("Receipt upload did not return a path.");
+      receiptUrl = "private-receipt:" + upJson.path;
     }
   }
 

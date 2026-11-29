@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications'
 import { riderRequest } from '@/lib/riderApi'
 
 export interface SosAlertPayload {
+  canResolve?: boolean
   id: string
   riderName: string
   distanceMeters?: number | null
