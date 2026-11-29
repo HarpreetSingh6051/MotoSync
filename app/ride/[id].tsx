@@ -38,6 +38,9 @@ import {
   Avatar,
   AvatarStack,
   BottomSheet,
+  Card,
+  EmptyState,
+  ErrorState,
   GlassCard,
   Pill,
   PrimaryButton,
@@ -382,22 +385,23 @@ export default function RideDetailScreen() {
               <Skeleton width="100%" height={TouchTargets.primaryButtonHeight * 2} borderRadius={Radii.card} />
             </View>
           ) : rideQuery.isError ? (
-            <GlassCard glow="violet">
-              <View style={s.stack}>
-                <Text style={s.cardTitle}>Couldn’t load ride</Text>
-                <Text numberOfLines={2} style={s.errorText}>
-                  {rideQuery.error instanceof Error ? rideQuery.error.message : "Check connection and retry."}
-                </Text>
-                <SecondaryButton title="Retry" onPress={() => void rideQuery.refetch()} />
-              </View>
-            </GlassCard>
+            <ErrorState
+              title="Couldn’t load ride"
+              message={
+                rideQuery.error instanceof Error
+                  ? rideQuery.error.message
+                  : "Check connection and retry."
+              }
+              onRetry={() => void rideQuery.refetch()}
+            />
           ) : !ride ? (
-            <GlassCard glow="blue">
-              <View style={s.stack}>
-                <Text style={s.cardTitle}>Ride not found</Text>
-                <SecondaryButton title="Back to Rides" onPress={() => router.replace("/rides" as Href)} />
-              </View>
-            </GlassCard>
+            <EmptyState
+              icon={<MapPin size={24} color={Colors.blue} strokeWidth={2} />}
+              title="Ride not found"
+              description="This ride may have been cancelled or removed."
+              actionLabel="Back to Rides"
+              onAction={() => router.replace("/rides" as Href)}
+            />
           ) : (
             <View style={s.stack}>
               {!!notice && (

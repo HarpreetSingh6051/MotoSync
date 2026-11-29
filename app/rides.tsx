@@ -33,10 +33,14 @@ import {
   Spacing,
   TouchTargets,
   Typography,
+  TypeScale,
 } from "@/theme/tokens";
 import {
   AvatarStack,
   BottomSheet,
+  Card,
+  EmptyState,
+  ErrorState,
   GlassCard,
   Pill,
   PrimaryButton,
@@ -479,34 +483,39 @@ export default function RidesScreen() {
               <Skeleton width="100%" height={TouchTargets.primaryButtonHeight * 2.4} borderRadius={Radii.card} />
             </View>
           ) : ridesQuery.isError ? (
-            <GlassCard glow="violet">
-              <View style={s.stack}>
-                <Text style={s.cardTitle}>Couldn’t load rides</Text>
-                <Text numberOfLines={2} style={s.errorText}>
-                  {ridesQuery.error instanceof Error ? ridesQuery.error.message : "Check connection and retry."}
-                </Text>
-                <SecondaryButton title="Retry" onPress={() => void ridesQuery.refetch()} />
-              </View>
-            </GlassCard>
+            <ErrorState
+              title="Couldn’t load rides"
+              message={
+                ridesQuery.error instanceof Error
+                  ? ridesQuery.error.message
+                  : "Check connection and retry."
+              }
+              onRetry={() => void ridesQuery.refetch()}
+            />
           ) : rides.length === 0 ? (
-            <GlassCard glow="blue">
-              <View style={s.stack}>
-                <Pill label={tab.toUpperCase()} tone="neutral" size="sm" />
-                <Text style={s.cardTitle}>
-                  {tab === "upcoming" ? "No upcoming rides" : "No past rides"}
-                </Text>
-                <Text numberOfLines={2} style={s.bodyText}>
-                  {tab === "upcoming"
-                    ? "Tap Plan a ride below to schedule a pack run."
-                    : "Completed rides will appear here."}
-                </Text>
-              </View>
-            </GlassCard>
+            <EmptyState
+              icon={<Calendar size={24} color={Colors.lime} strokeWidth={2} />}
+              title={tab === "upcoming" ? "No upcoming rides" : "No past rides"}
+              description={
+                tab === "upcoming"
+                  ? "Schedule a pack run with route waypoints and an invite QR."
+                  : "Completed rides will appear here."
+              }
+              actionLabel={tab === "upcoming" ? "Plan a ride" : undefined}
+              onAction={
+                tab === "upcoming"
+                  ? () => {
+                      triggerHaptic("selection");
+                      setPlanOpen(true);
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <View style={s.stack}>
               {rides.map((ride) => (
                 <Pressable key={ride.id} onPress={() => router.push(`/ride/${ride.id}` as Href)}>
-                  <GlassCard variant="card">
+                  <Card variant="elevated">
                     <View style={s.cardStack}>
                       <View style={s.rowBetween}>
                         <Pill
@@ -544,7 +553,7 @@ export default function RidesScreen() {
                         </Text>
                       </View>
                     </View>
-                  </GlassCard>
+                  </Card>
                 </Pressable>
               ))}
             </View>
