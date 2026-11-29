@@ -14,9 +14,11 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
+  Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSpring,
   withTiming,
 } from 'react-native-reanimated'
@@ -67,6 +69,7 @@ import {
   AnimatedNumber,
   Avatar,
   BottomSheet,
+  DistanceBadge,
   GlassCard,
   Pill,
   PrimaryButton,
@@ -203,6 +206,10 @@ function LivePackScreen() {
   const params = useLocalSearchParams<{ packId?: string }>()
   const { width, height } = useWindowDimensions()
   const reduced = useReducedMotion()
+  const radarSweep = useSharedValue(0)
+  const radarSweepStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${radarSweep.value}deg` }],
+  }))
 
   const targetPackId = params.packId || 'active'
 
@@ -213,6 +220,22 @@ function LivePackScreen() {
   })
 
   const [viewMode, setViewMode] = useState<'map' | 'radar'>('map')
+
+  useEffect(() => {
+    if (viewMode === 'radar' && !reduced) {
+      radarSweep.value = 0
+      radarSweep.value = withRepeat(
+        withTiming(360, {
+          duration: Motion.durations.radarSweepMs,
+          easing: Easing.linear,
+        }),
+        -1,
+        false,
+      )
+    } else {
+      radarSweep.value = 0
+    }
+  }, [viewMode, reduced, radarSweep])
   const [liveRiders, setLiveRiders] = useState<Record<string, PackRiderLive>>({})
   const [liveHazards, setLiveHazards] = useState<PackHazard[]>([])
   const [focusedRiderId, setFocusedRiderId] = useState<string | null>(null)
@@ -835,7 +858,30 @@ function LivePackScreen() {
         ) : (
           /* Handlebar-readable SVG Radar View */
           <View style={packStyles.radarLayer}>
-            <Svg width={radarSize} height={radarSize}>
+            <View style={{ width: radarSize, height: radarSize, position: 'relative' }}>
+              {!reduced && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { alignItems: 'center', justifyContent: 'center' },
+                    radarSweepStyle,
+                  ]}
+                >
+                  <Svg width={radarSize} height={radarSize}>
+                    <Line
+                      x1={radarCenter}
+                      y1={radarCenter}
+                      x2={radarCenter}
+                      y2={Spacing.lg}
+                      stroke={Colors.blue}
+                      strokeWidth={2}
+                      strokeOpacity={0.65}
+                    />
+                  </Svg>
+                </Animated.View>
+              )}
+              <Svg width={radarSize} height={radarSize}>
               {[0.33, 0.66, 1].map((ring, idx) => (
                 <G key={ring}>
                   <Circle
@@ -875,15 +921,10 @@ function LivePackScreen() {
               />
               {/* Center self beacon */}
               <Circle cx={radarCenter} cy={radarCenter} r={Spacing.sm} fill={Colors.lime} />
-              {/* Riders by relative bearing & distance */}
-              {ridersList.map((rider, idx) => {
-                const target =
-                  rider.lat != null && rider.lng != null
-                    ? { lat: rider.lat, lng: rider.lng }
-                    : {
-                        lat: defaultCenter.lat + (idx - 1) * 0.002,
-                        lng: defaultCenter.lng + (idx - 1) * 0.002,
-                      }
+              {/* Riders by relative bearing & distance (real coordinates only) */}
+              {ridersList.map((rider) => {
+                if (rider.lat == null || rider.lng == null) return null
+                const target = { lat: rider.lat, lng: rider.lng }
                 const dist = distanceMeters(defaultCenter, target)
                 const relBearing = ((bearingDegrees(defaultCenter, target) - selfHeading) * Math.PI) / 180
                 const scaledR = Math.min(radarMaxRadius, (dist / 1000) * radarMaxRadius)
@@ -935,6 +976,7 @@ function LivePackScreen() {
                 )
               })}
             </Svg>
+            </View>
           </View>
         )}
 
@@ -1167,11 +1209,13 @@ function LivePackScreen() {
                       {formatLastSeen(rider.lastSeenAt, nowMs)}
                     </Text>
                   </View>
-                  <View style={packStyles.distanceBadge}>
-                    <Text style={packStyles.distanceText}>
-                      {formatDistanceBadge(dist)}
-                    </Text>
-                  </View>
+                  {dist != null ? (
+                    <DistanceBadge distanceMeters={dist} />
+                  ) : (
+                    <View style={packStyles.distanceBadge}>
+                      <Text style={packStyles.distanceText}>--</Text>
+                    </View>
+                  )}
                 </Pressable>
               )
             })}
