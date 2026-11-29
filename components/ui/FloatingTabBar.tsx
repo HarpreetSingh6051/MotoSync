@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native'
 import { BlurView } from 'expo-blur'
+import { useRouter, type Href } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
   Easing,
@@ -36,11 +37,19 @@ export interface FloatingTabBarProps {
     index: number
     routes: { key: string; name: string }[]
   }
-  navigation: {
+  navigation?: {
     emit: (event: { type: string; target?: string; canPreventDefault?: boolean }) => {
       defaultPrevented?: boolean
     }
     navigate: (name: never) => void
+  }
+  navigateToTab?: (routeKey: string) => void
+  emitter?: {
+    emit: (options: {
+      type: 'tabPress'
+      target: string
+      canPreventDefault: true
+    }) => { defaultPrevented?: boolean }
   }
   isRideLive?: boolean
   liveRiderCount?: number
@@ -146,6 +155,8 @@ function TabPillItem({
 export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   state,
   navigation,
+  navigateToTab,
+  emitter,
   isRideLive = false,
   liveRiderCount = 0,
   homeHasAlert = false,
@@ -153,6 +164,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   enableBlur = true,
 }) => {
   const insets = useSafeAreaInsets()
+  const router = useRouter()
   const reduced = useReducedMotion()
   const [keyboardOpen, setKeyboardOpen] = useState(false)
 
@@ -211,17 +223,34 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
     triggerHaptic('selection')
     const route = resolveRoute(config)
     if (route) {
-      const event = navigation.emit({
-        type: 'tabPress',
-        target: route.key,
-        canPreventDefault: true,
-      })
-      if (!event.defaultPrevented) {
-        navigation.navigate(route.name as never)
+      if (emitter && navigateToTab) {
+        const event = emitter.emit({
+          type: 'tabPress',
+          target: route.key,
+          canPreventDefault: true,
+        })
+        if (!event.defaultPrevented) {
+          navigateToTab(route.key)
+        }
+        return
       }
+      if (navigation) {
+        const event = navigation.emit({
+          type: 'tabPress',
+          target: route.key,
+          canPreventDefault: true,
+        })
+        if (!event.defaultPrevented) {
+          navigation.navigate(route.name as never)
+        }
+        return
+      }
+    }
+    if (config.key === 'profile') {
+      router.push('/profile' as Href)
       return
     }
-    navigation.navigate(config.key as never)
+    navigation?.navigate(config.key as never)
   }
 
   const useBlurSurface = enableBlur && Platform.OS !== 'web'
