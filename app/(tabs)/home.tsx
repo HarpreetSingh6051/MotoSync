@@ -41,10 +41,14 @@ import {
   Radii,
   Spacing,
   Typography,
+  TypeScale,
   TouchTargets,
   Shadows,
 } from '@/theme/tokens'
 import {
+  Card,
+  EmptyState,
+  ErrorState,
   GlassCard,
   PrimaryButton,
   SecondaryButton,
@@ -56,6 +60,7 @@ import {
   EqualizerIcon,
   Skeleton,
 } from '@/components/ui'
+import Svg, { Circle, Path } from 'react-native-svg'
 import { useRiderSession } from '@/context/RiderSession'
 import { riderRequest } from '@/lib/riderApi'
 import { signOut } from '@/lib/riderAuth'
@@ -111,6 +116,18 @@ function greetingForHour() {
   if (hour < 12) return 'Good morning'
   if (hour < 17) return 'Good afternoon'
   return 'Good evening'
+}
+
+function formatCountdown(iso: string): string {
+  const diff = new Date(iso).getTime() - Date.now()
+  if (!Number.isFinite(diff) || diff <= 0) return 'LIVE NOW'
+  const totalMins = Math.floor(diff / 60000)
+  const days = Math.floor(totalMins / (60 * 24))
+  const hours = Math.floor((totalMins % (60 * 24)) / 60)
+  const mins = totalMins % 60
+  if (days > 0) return `IN ${days}D ${hours}H`
+  if (hours > 0) return `IN ${hours}H ${mins}M`
+  return `IN ${mins}M`
 }
 
 function formatRideDate(value?: string) {
@@ -389,11 +406,11 @@ function LiveHomeScreen() {
 
             {/* 2. Next-ride hero card OR Empty state */}
             {nextRide ? (
-              <GlassCard glow="blue">
+              <Card variant="glass">
                 <View style={homeStyles.cardStack}>
                   <View style={homeStyles.rowBetween}>
                     <Pill
-                      label={nextRide.status === 'ongoing' ? 'LIVE RIDE' : 'NEXT RIDE'}
+                      label={nextRide.status === 'ongoing' ? 'LIVE RIDE' : formatCountdown(nextRide.startTime)}
                       tone={nextRide.status === 'ongoing' ? 'green' : 'blue'}
                       size="sm"
                     />
@@ -408,15 +425,29 @@ function LiveHomeScreen() {
                     {nextRide.title}
                   </Text>
 
+                  <View style={homeStyles.routeGlimpse}>
+                    <Svg width="100%" height={28} viewBox="0 0 280 28">
+                      <Path
+                        d="M 10 20 Q 90 4, 140 16 T 270 10"
+                        stroke={Colors.blue}
+                        strokeWidth={2.5}
+                        strokeDasharray="6 5"
+                        fill="none"
+                      />
+                      <Circle cx={10} cy={20} r={4.5} fill={Colors.lime} />
+                      <Circle cx={270} cy={10} r={4.5} fill={Colors.violet} />
+                    </Svg>
+                  </View>
+
                   <View style={homeStyles.metaList}>
                     <View style={homeStyles.metaLine}>
-                      <Calendar size={Spacing.lg} color={Colors.blue} />
+                      <Calendar size={Spacing.lg} color={Colors.blue} strokeWidth={2} />
                       <Text style={homeStyles.metaText} numberOfLines={1}>
                         {formatRideDate(nextRide.startTime)}
                       </Text>
                     </View>
                     <View style={homeStyles.metaLine}>
-                      <MapPin size={Spacing.lg} color={Colors.violet} />
+                      <MapPin size={Spacing.lg} color={Colors.violet} strokeWidth={2} />
                       <Text style={homeStyles.metaText} numberOfLines={1}>
                         {nextRide.meetupLabel}
                       </Text>
@@ -442,24 +473,18 @@ function LiveHomeScreen() {
                     }}
                   />
                 </View>
-              </GlassCard>
+              </Card>
             ) : (
-              <GlassCard glow="blue">
-                <View style={homeStyles.cardStack}>
-                  <Pill label="READY TO ROLL" tone="blue" size="sm" />
-                  <Text style={homeStyles.heroTitle}>No rides yet</Text>
-                  <Text numberOfLines={2} style={homeStyles.cardBody}>
-                    Join a club ride or enter an invite code to ride with your pack.
-                  </Text>
-                  <PrimaryButton
-                    title="Plan a ride"
-                    onPress={() => {
-                      triggerHaptic('light')
-                      router.push('/rides?plan=1' as Href)
-                    }}
-                  />
-                </View>
-              </GlassCard>
+              <EmptyState
+                icon={<Navigation size={24} color={Colors.lime} strokeWidth={2} />}
+                title="No rides yet"
+                description="Join a club ride or enter an invite code to ride with your pack."
+                actionLabel="Plan a ride"
+                onAction={() => {
+                  triggerHaptic('light')
+                  router.push('/rides?plan=1' as Href)
+                }}
+              />
             )}
 
             {/* 3. Active pack status card */}
@@ -773,7 +798,15 @@ const homeStyles = StyleSheet.create({
     maxWidth: Intro.pageMax,
     alignSelf: 'center',
     padding: Spacing.lg,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: TouchTargets.tabBarHeight + Spacing.xxxl,
+  },
+  routeGlimpse: {
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
   stack: {
     gap: Spacing.lg,
@@ -814,20 +847,18 @@ const homeStyles = StyleSheet.create({
     gap: Spacing.sm,
   },
   monoTag: {
-    ...Typography.telemetryMonoSmall,
+    ...TypeScale.caption,
+    ...TypeScale.metricTabular,
     color: Colors.blue,
   },
   heroTitle: {
-    ...Typography.title,
-    color: Colors.text,
+    ...TypeScale.title,
   },
   cardTitle: {
-    ...Typography.headline,
-    color: Colors.text,
+    ...TypeScale.headline,
   },
   cardBody: {
-    ...Typography.body,
-    color: Colors.textSecondary,
+    ...TypeScale.body,
   },
   metaList: {
     gap: Spacing.xs,
@@ -838,8 +869,7 @@ const homeStyles = StyleSheet.create({
     gap: Spacing.sm,
   },
   metaText: {
-    ...Typography.bodySmall,
-    color: Colors.textSecondary,
+    ...TypeScale.body,
     flex: 1,
   },
   captionText: {
@@ -869,16 +899,15 @@ const homeStyles = StyleSheet.create({
     gap: Spacing.xs,
   },
   packCount: {
-    ...Typography.telemetryMonoLarge,
-    color: Colors.lime,
+    ...TypeScale.display,
+    ...TypeScale.metricTabular,
+    color: Colors.blue,
   },
   sectionBlock: {
     gap: Spacing.sm,
   },
   sectionLabel: {
-    ...Typography.caption,
-    color: Colors.textMuted,
-    letterSpacing: Spacing.xxs / 2,
+    ...TypeScale.label,
   },
   hazardStrip: {
     gap: Spacing.sm,
