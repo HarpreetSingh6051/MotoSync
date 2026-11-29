@@ -11,14 +11,16 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router'
 import { Calendar, ChevronLeft, MapPin, QrCode, Users, X } from 'lucide-react-native'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import {
-  GlassCard,
+  Card,
+  ErrorState,
   Pill,
   PrimaryButton,
   ScreenContainer,
+  ScreenHeader,
   SecondaryButton,
   Skeleton,
 } from '@/components/ui'
-import { Colors, Radii, Spacing, TouchTargets, Typography } from '@/theme/tokens'
+import { Colors, Radii, Spacing, TouchTargets, TypeScale, Typography } from '@/theme/tokens'
 import { riderRequest } from '@/lib/riderApi'
 import { triggerHaptic } from '@/lib/haptics'
 
@@ -215,19 +217,7 @@ export default function JoinPackScreen() {
 
   return (
     <ScreenContainer scrollable={false}>
-      <View style={styles.topBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={Spacing.sm}
-          onPress={() => router.back()}
-          style={styles.backBtn}
-        >
-          <ChevronLeft size={22} color={Colors.text} />
-        </Pressable>
-        <Text style={styles.topTitle}>Join Pack</Text>
-        <View style={styles.topSpacer} />
-      </View>
+      <ScreenHeader title="Join Pack" onBack={() => router.back()} />
 
       <View style={styles.container}>
         <Text style={styles.headline}>Enter 8-character invite code</Text>
@@ -271,9 +261,9 @@ export default function JoinPackScreen() {
         )}
 
         {!!errorMsg && !loadingPreview && (
-          <GlassCard style={styles.errorCard}>
-            <Text style={styles.errorTitle}>
-              {errorCode === 'pack_full'
+          <ErrorState
+            title={
+              errorCode === 'pack_full'
                 ? 'Pack is full'
                 : errorCode === 'expired'
                   ? 'Invite expired'
@@ -281,20 +271,15 @@ export default function JoinPackScreen() {
                     ? 'Invite revoked'
                     : errorCode === 'already_joined'
                       ? 'Already in pack'
-                      : 'Invalid invite code'}
-            </Text>
-            <Text style={styles.subtext} numberOfLines={2}>
-              {errorMsg}
-            </Text>
-            <SecondaryButton
-              title="Retry"
-              onPress={() => void fetchPreview(activeCode)}
-            />
-          </GlassCard>
+                      : 'Invalid invite code'
+            }
+            message={errorMsg}
+            onRetry={() => void fetchPreview(activeCode)}
+          />
         )}
 
         {preview && !loadingPreview && (
-          <GlassCard style={styles.previewCard}>
+          <Card variant="elevated" style={styles.previewCard}>
             <View style={styles.previewHeader}>
               <Text style={styles.previewTitle} numberOfLines={1}>
                 {preview.title}
@@ -328,7 +313,7 @@ export default function JoinPackScreen() {
               loading={joining}
               onPress={handleJoinPack}
             />
-          </GlassCard>
+          </Card>
         )}
       </View>
 
@@ -390,11 +375,11 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   headline: {
-    ...Typography.title,
+    ...TypeScale.title,
     color: Colors.text,
   },
   subtext: {
-    ...Typography.body,
+    ...TypeScale.body,
     color: Colors.textSecondary,
   },
   codeRow: {
@@ -411,7 +396,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
     textAlign: 'center',
-    ...Typography.headline,
+    ...TypeScale.metricTabular,
     color: Colors.text,
   },
   codeBoxFilled: {
