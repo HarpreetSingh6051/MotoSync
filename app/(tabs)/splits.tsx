@@ -27,17 +27,24 @@ import {
   Check,
   X,
   ArrowRightLeft,
+  ArrowRight,
+  ArrowUpRight,
+  ArrowDownLeft,
 } from 'lucide-react-native'
 import {
   Colors,
   Intro,
   Radii,
   Spacing,
+  TypeScale,
   Typography,
   TouchTargets,
   Shadows,
 } from '@/theme/tokens'
 import {
+  Card,
+  EmptyState,
+  ErrorState,
   GlassCard,
   PrimaryButton,
   SecondaryButton,
@@ -447,44 +454,36 @@ function LiveExpensesScreen() {
             <Skeleton width="100%" height={TouchTargets.primaryButtonHeight * 2} borderRadius={Radii.card} />
           </View>
         ) : hasError ? (
-          <GlassCard glow="violet">
-            <View style={liveStyles.stack}>
-              <Text style={liveStyles.cardTitle}>Couldn’t load expenses</Text>
-              <Text numberOfLines={2} style={liveStyles.errorText}>
-                {balancesQuery.error instanceof Error
-                  ? balancesQuery.error.message
-                  : 'Check connection and try again.'}
-              </Text>
-              <SecondaryButton
-                title="Retry"
-                onPress={() => {
-                  void balancesQuery.refetch()
-                  void expensesQuery.refetch()
-                }}
-              />
-            </View>
-          </GlassCard>
+          <ErrorState
+            title="Couldn’t load expenses"
+            message={
+              balancesQuery.error instanceof Error
+                ? balancesQuery.error.message
+                : 'Check connection and try again.'
+            }
+            onRetry={() => {
+              void balancesQuery.refetch()
+              void expensesQuery.refetch()
+            }}
+          />
         ) : !activeRideId ? (
-          <GlassCard glow="blue">
-            <View style={liveStyles.stack}>
-              <Pill label="NO RIDE YET" tone="neutral" size="sm" />
-              <Text style={liveStyles.cardTitle}>No shared expenses yet</Text>
-              <Text numberOfLines={2} style={liveStyles.bodyText}>
-                Join or plan a ride first to split fuel, food, and tolls with your pack.
-              </Text>
-              <PrimaryButton
-                title="Explore rides"
-                onPress={() => router.push('/rides' as Href)}
-              />
-            </View>
-          </GlassCard>
+          <EmptyState
+            icon={<Receipt size={Spacing.xl} color={Colors.blue} />}
+            title="No shared expenses yet"
+            description="Join or plan a ride first to split fuel, food, and tolls with your pack."
+            actionLabel="Explore rides"
+            onAction={() => router.push('/rides' as Href)}
+          />
         ) : (
           <View style={liveStyles.stack}>
             {/* Top Summary Card */}
-            <GlassCard glow="blue">
+            <Card variant="elevated">
               <View style={liveStyles.summaryRow}>
                 <View style={liveStyles.summaryCol}>
-                  <Text style={liveStyles.captionText}>YOU OWE</Text>
+                  <View style={liveStyles.summaryLabelRow}>
+                    <ArrowUpRight size={Spacing.md} color={Colors.violet} />
+                    <Text style={liveStyles.captionText}>YOU OWE</Text>
+                  </View>
                   <Text style={liveStyles.oweValue}>
                     {prefix}
                     {(balancesQuery.data?.youOwe ?? 0).toFixed(0)}
@@ -492,14 +491,17 @@ function LiveExpensesScreen() {
                 </View>
                 <View style={liveStyles.divider} />
                 <View style={liveStyles.summaryCol}>
-                  <Text style={liveStyles.captionText}>YOU ARE OWED</Text>
+                  <View style={liveStyles.summaryLabelRow}>
+                    <ArrowDownLeft size={Spacing.md} color={Colors.green} />
+                    <Text style={liveStyles.captionText}>YOU ARE OWED</Text>
+                  </View>
                   <Text style={liveStyles.owedValue}>
                     {prefix}
                     {(balancesQuery.data?.youAreOwed ?? 0).toFixed(0)}
                   </Text>
                 </View>
               </View>
-            </GlassCard>
+            </Card>
 
             {/* Balances | Expenses Segmented Control */}
             <View style={liveStyles.segments} accessibilityRole="tablist">
@@ -548,10 +550,9 @@ function LiveExpensesScreen() {
                         : `${item.fromName} owes ${item.toName} ${prefix}${item.amount.toFixed(0)}`
 
                     return (
-                      <GlassCard
+                      <Card
                         key={item.id}
-                        variant="card"
-                        glow={isSettled ? 'green' : 'none'}
+                        variant="elevated"
                       >
                         <View style={liveStyles.settlementRow}>
                           <Avatar
@@ -560,9 +561,15 @@ function LiveExpensesScreen() {
                             size="md"
                           />
                           <View style={liveStyles.flex1}>
-                            <Text style={liveStyles.headlineText} numberOfLines={2}>
-                              {statement}
-                            </Text>
+                            <View style={liveStyles.settlementDirRow}>
+                              <ArrowRight
+                                size={Spacing.md}
+                                color={isOwedToMe ? Colors.green : Colors.violet}
+                              />
+                              <Text style={liveStyles.headlineText} numberOfLines={2}>
+                                {statement}
+                              </Text>
+                            </View>
                             <Text style={liveStyles.captionText}>
                               {isSettled ? 'Settled' : 'Pending settlement'}
                             </Text>
@@ -577,27 +584,24 @@ function LiveExpensesScreen() {
                             />
                           )}
                         </View>
-                      </GlassCard>
+                      </Card>
                     )
                   })}
                 </View>
               )
             ) : groupedExpenses.length === 0 ? (
-              <GlassCard variant="card">
-                <View style={liveStyles.stack}>
-                  <Text style={liveStyles.cardTitle}>No expenses yet</Text>
-                  <Text numberOfLines={2} style={liveStyles.bodyText}>
-                    Tap Add expense below to log fuel, food, or tolls.
-                  </Text>
-                </View>
-              </GlassCard>
+              <EmptyState
+                icon={<Receipt size={Spacing.xl} color={Colors.lime} />}
+                title="No expenses yet"
+                description="Tap Add expense below to log fuel, food, or tolls."
+              />
             ) : (
               <View style={liveStyles.stack}>
                 {groupedExpenses.map(([day, items]) => (
                   <View key={day} style={liveStyles.dayGroup}>
                     <Text style={liveStyles.dayHeader}>{day}</Text>
                     {items.map((exp) => (
-                      <GlassCard key={exp.id} variant="card">
+                      <Card key={exp.id} variant="flat">
                         <View style={liveStyles.expenseRow}>
                           <Avatar
                             name={exp.payerName}
@@ -621,7 +625,7 @@ function LiveExpensesScreen() {
                             {exp.amount.toFixed(0)}
                           </Text>
                         </View>
-                      </GlassCard>
+                      </Card>
                     ))}
                   </View>
                 ))}
@@ -668,28 +672,42 @@ function LiveExpensesScreen() {
             />
             <Text style={liveStyles.captionText}>Category</Text>
             <View style={liveStyles.categoryGrid}>
-              {CATEGORIES.map((cat) => (
-                <Pressable
-                  key={cat}
-                  onPress={() => {
-                    triggerHaptic('selection')
-                    setCategory(cat)
-                  }}
-                  style={[
-                    liveStyles.catChip,
-                    category === cat && liveStyles.catChipActive,
-                  ]}
-                >
-                  <Text
+              {CATEGORIES.map((cat) => {
+                const iconColor = category === cat ? Colors.lime : Colors.textSecondary
+                const CatIcon =
+                  cat === 'Fuel'
+                    ? Fuel
+                    : cat === 'Food'
+                      ? Coffee
+                      : cat === 'Toll'
+                        ? Car
+                        : cat === 'Repairs'
+                          ? Wrench
+                          : Receipt
+                return (
+                  <Pressable
+                    key={cat}
+                    onPress={() => {
+                      triggerHaptic('selection')
+                      setCategory(cat)
+                    }}
                     style={[
-                      liveStyles.captionText,
-                      category === cat && liveStyles.catChipTextActive,
+                      liveStyles.catChip,
+                      category === cat && liveStyles.catChipActive,
                     ]}
                   >
-                    {cat}
-                  </Text>
-                </Pressable>
-              ))}
+                    <CatIcon size={Spacing.md} color={iconColor} />
+                    <Text
+                      style={[
+                        liveStyles.captionText,
+                        category === cat && liveStyles.catChipTextActive,
+                      ]}
+                    >
+                      {cat}
+                    </Text>
+                  </Pressable>
+                )
+              })}
             </View>
 
             <Text style={liveStyles.captionText}>Paid by</Text>
@@ -840,7 +858,7 @@ const liveStyles = StyleSheet.create({
     maxWidth: Intro.pageMax,
     alignSelf: 'center',
     padding: Spacing.lg,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: TouchTargets.tabBarHeight + Spacing.xxxl,
     gap: Spacing.md,
   },
   headerRow: {
@@ -849,7 +867,7 @@ const liveStyles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  pageTitle: { ...Typography.titleLarge, color: Colors.text },
+  pageTitle: { ...TypeScale.title, color: Colors.text },
   stack: { gap: Spacing.md },
   sheetStack: { gap: Spacing.md, paddingBottom: Spacing.xl },
   summaryRow: {
@@ -861,17 +879,26 @@ const liveStyles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs,
   },
+  summaryLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xxs,
+  },
   divider: {
     width: Intro.line,
     height: TouchTargets.minTouch,
     backgroundColor: Colors.border,
   },
   oweValue: {
-    ...Typography.telemetryMonoLarge,
+    ...TypeScale.metricTabular,
+    fontSize: 28,
+    lineHeight: 34,
     color: Colors.violet,
   },
   owedValue: {
-    ...Typography.telemetryMonoLarge,
+    ...TypeScale.metricTabular,
+    fontSize: 28,
+    lineHeight: 34,
     color: Colors.green,
   },
   segments: {
@@ -902,8 +929,13 @@ const liveStyles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
   },
+  settlementDirRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
   dayGroup: { gap: Spacing.sm },
-  dayHeader: { ...Typography.caption, color: Colors.textMuted },
+  dayHeader: { ...TypeScale.label, color: Colors.textMuted },
   expenseRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -915,12 +947,12 @@ const liveStyles = StyleSheet.create({
     gap: Spacing.sm,
   },
   flex1: { flex: 1, minWidth: 0, gap: Spacing.xxs },
-  cardTitle: { ...Typography.title, color: Colors.text },
-  headlineText: { ...Typography.headline, color: Colors.text, flexShrink: 1 },
-  bodyText: { ...Typography.body, color: Colors.textSecondary },
-  captionText: { ...Typography.caption, color: Colors.textMuted },
-  errorText: { ...Typography.bodySmall, color: Colors.violet },
-  amountTag: { ...Typography.telemetryMono, color: Colors.text },
+  cardTitle: { ...TypeScale.headline, color: Colors.text },
+  headlineText: { ...TypeScale.headline, color: Colors.text, flexShrink: 1 },
+  bodyText: { ...TypeScale.body, color: Colors.textSecondary },
+  captionText: { ...TypeScale.caption, color: Colors.textMuted },
+  errorText: { ...TypeScale.caption, color: Colors.violet },
+  amountTag: { ...TypeScale.metricTabular, color: Colors.text },
   input: {
     ...Typography.body,
     color: Colors.text,
@@ -938,6 +970,8 @@ const liveStyles = StyleSheet.create({
     gap: Spacing.xs,
   },
   catChip: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
     minHeight: TouchTargets.minTouch - Spacing.sm,
     paddingHorizontal: Spacing.md,
     borderRadius: Radii.pill,
