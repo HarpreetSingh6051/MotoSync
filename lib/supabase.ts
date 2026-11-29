@@ -1,27 +1,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { sessionStorage } from "./sessionStorage";
 import { apiUrl, apiBase } from "./environment";
 
 const url = (process.env.EXPO_PUBLIC_SUPABASE_URL || "").trim();
-
 const anonKey = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || "").trim();
-
-const isServer = typeof window === "undefined";
-
-const ssrSafeStorage = {
-  getItem: async (key: string): Promise<string | null> => {
-    if (isServer) return null;
-    return AsyncStorage.getItem(key);
-  },
-  setItem: async (key: string, value: string): Promise<void> => {
-    if (isServer) return;
-    return AsyncStorage.setItem(key, value);
-  },
-  removeItem: async (key: string): Promise<void> => {
-    if (isServer) return;
-    return AsyncStorage.removeItem(key);
-  },
-};
 
 /**
  * Universal Demo & Live data handling
@@ -49,7 +31,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
         },
       },
       auth: {
-        storage: ssrSafeStorage,
+        storage: sessionStorage,
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,

@@ -5,21 +5,22 @@
 
 export const Colors = {
   // Base Backgrounds & Surfaces
-  background: '#000000',      // True Black
-  surface: '#070A10',         // Deep Surface
-  card: '#0E1422',            // Elevated Card
-  cardHover: '#131B2E',
+  lime: '#d6f66f',
+  background: '#101e25',
+  surface: '#14262e',         // Deep Surface
+  card: '#172c34',            // Elevated Card
+  cardHover: '#243b43',
 
   // Core Brand Accents
-  blue: '#10B1FB',            // Electric Blue
-  blueGlow: 'rgba(16, 177, 251, 0.35)',
-  blueSoft: 'rgba(16, 177, 251, 0.12)',
-  blueBorder: 'rgba(16, 177, 251, 0.35)',
+  blue: '#7de0e2',            // Electric Blue
+  blueGlow: 'rgba(125, 224, 226, 0.35)',
+  blueSoft: 'rgba(125, 224, 226, 0.12)',
+  blueBorder: 'rgba(125, 224, 226, 0.35)',
 
-  violet: '#8B5CF6',          // Neon Violet
-  violetGlow: 'rgba(139, 92, 246, 0.35)',
-  violetSoft: 'rgba(139, 92, 246, 0.12)',
-  violetBorder: 'rgba(139, 92, 246, 0.35)',
+  violet: '#ff8a68',          // Neon Violet
+  violetGlow: 'rgba(255, 138, 104, 0.35)',
+  violetSoft: 'rgba(255, 138, 104, 0.12)',
+  violetBorder: 'rgba(255, 138, 104, 0.35)',
 
   // Alerts only (strictly for hazards / emergencies)
   red: '#EF4444',             // Alert Red
@@ -34,15 +35,15 @@ export const Colors = {
   greenBorder: 'rgba(16, 185, 129, 0.35)',
 
   // Typography Palette
-  text: '#FFFFFF',            // High-contrast pure white
-  textSecondary: '#94A3B8',   // Medium subtext
-  textMuted: '#475569',       // Muted helper text
+  text: '#f7f8ef',            // High-contrast pure white
+  textSecondary: '#acbbc0',   // Medium subtext
+  textMuted: '#9aafb6',       // Muted helper text
   textDisabled: 'rgba(255, 255, 255, 0.22)',
 
   // Borders & Glass
-  border: 'rgba(255, 255, 255, 0.08)',
+  border: '#33464e',
   borderLight: 'rgba(255, 255, 255, 0.14)',
-  glassCard: 'rgba(14, 20, 34, 0.85)',
+  glassCard: 'rgba(23, 44, 52, 0.85)',
   overlayDark: 'rgba(0, 0, 0, 0.80)',
 } as const
 
@@ -213,4 +214,10 @@ export const Motion = {
     slow: 400,
     splashDuration: 2500,
   },
+} as const
+
+export const Intro = {
+  logo: 88, glow: 144, illustrationMax: 360, illustrationMin: 116,
+  pageMax: 480, line: 1, dot: 8, activeDot: 24, revealMs: 480,
+  splashMs: 720, swipeDistance: 36, glowColor: 'rgba(214,246,111,0.06)',
 } as const

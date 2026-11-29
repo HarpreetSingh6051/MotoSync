@@ -127,7 +127,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Play with Fade-In
   const playSound = useCallback(async () => {
     // Never play on splash or onboarding
-    if (pathname?.includes('/splash') || pathname?.includes('/onboarding')) {
+    if (pathname === '/' || pathname?.includes('/splash') || pathname?.includes('/onboarding')) {
       return
     }
 
@@ -194,7 +194,7 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Never allow sound on splash or onboarding
   useEffect(() => {
-    if (pathname?.includes('/splash') || pathname?.includes('/onboarding')) {
+    if (pathname === '/' || pathname?.includes('/splash') || pathname?.includes('/onboarding')) {
       if (isPlaying) {
         pauseSound()
       }
@@ -248,3 +248,4 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 }
 
 export const useSound = () => useContext(SoundContext)
+

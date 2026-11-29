@@ -15,7 +15,10 @@ import { SpaceGrotesk_600SemiBold } from "@expo-google-fonts/space-grotesk/600Se
 import { SpaceGrotesk_700Bold } from "@expo-google-fonts/space-grotesk/700Bold";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SoundProvider } from "@/context/SoundContext";
-import { RiderSessionProvider } from "@/context/RiderSession";
+import { RiderSessionProvider, useRiderSession } from "@/context/RiderSession";
+import { SosAlertOverlay } from "@/components/SosAlertOverlay";
+import { registerExpoPushToken } from "@/lib/notifications";
+import { useReducedMotion } from "@/lib/motion";
 import { Colors } from "@/theme/tokens";
 
 // Keep splash visible while fonts and core assets load
@@ -33,7 +36,18 @@ const queryClient = new QueryClient({
   },
 });
 
+function PushTokenRegistrar() {
+  const { session } = useRiderSession();
+  useEffect(() => {
+    if (session?.accessToken) {
+      void registerExpoPushToken();
+    }
+  }, [session?.accessToken]);
+  return null;
+}
+
 export default function RootLayout() {
+  const reduced = useReducedMotion();
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -65,9 +79,11 @@ export default function RootLayout() {
                 screenOptions={{
                   headerShown: false,
                   contentStyle: { backgroundColor: Colors.background },
-                  animation: "fade",
+                  animation: reduced ? "none" : "fade",
                 }}
               />
+              <PushTokenRegistrar />
+              <SosAlertOverlay />
             </SoundProvider>
           </RiderSessionProvider>
         </QueryClientProvider>
@@ -88,3 +104,4 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
 });
+

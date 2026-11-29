@@ -1,56 +1,64 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { AppState } from "react-native";
-import type { Session } from "@supabase/supabase-js";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/lib/supabase";
-const Context = createContext<{ session: Session | null; ready: boolean }>({
-  session: null,
+import { currentSession, restore, subscribe } from "@/lib/riderAuth";
+
+const Context = createContext({
+  session: null as ReturnType<typeof currentSession>,
   ready: false,
+  guest: false,
+  sessionCheckFailed: false,
+  retryRestore: () => {},
 });
 export function RiderSessionProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [session, setSession] = useState<Session | null>(null),
-    [ready, setReady] = useState(false);
+  const session = useSyncExternalStore(subscribe, currentSession, () => null);
+  const [ready, setReady] = useState(false),
+    [failed, setFailed] = useState(false),
+    [attempt, setAttempt] = useState(0);
   const cache = useQueryClient();
   useEffect(() => {
-    if (!supabase) {
-      setReady(true);
-      return;
-    }
-    let active = true,
-      identity: string | undefined;
-    const apply = (value: Session | null) => {
-      if (!active) return;
-      if (identity !== value?.user.id) {
-        cache.clear();
-        identity = value?.user.id;
-      }
-      setSession(value);
-      setReady(true);
-    };
-    const { data } = supabase.auth.onAuthStateChange((_event, value) =>
-      apply(value),
-    );
-    supabase.auth
-      .getSession()
-      .then(({ data }) => apply(data.session))
-      .catch(() => apply(null));
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") supabase?.auth.startAutoRefresh();
-      else supabase?.auth.stopAutoRefresh();
-    });
+    cache.clear();
+  }, [session?.user.id, session?.user.isGuest, cache]);
+  useEffect(() => {
+    let active = true;
+    restore()
+      .then(() => {
+        if (active) setFailed(false);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
     return () => {
       active = false;
-      data.subscription.unsubscribe();
-      subscription.remove();
-      supabase?.auth.stopAutoRefresh();
     };
-  }, [cache]);
+  }, [attempt]);
   return (
-    <Context.Provider value={{ session, ready }}>{children}</Context.Provider>
+    <Context.Provider
+      value={{
+        session,
+        ready,
+        guest: !!session?.user.isGuest,
+        sessionCheckFailed: failed && !session,
+        retryRestore: () => {
+          setReady(false);
+          setAttempt((n) => n + 1);
+        },
+      }}
+    >
+      {children}
+    </Context.Provider>
   );
 }
 export const useRiderSession = () => useContext(Context);

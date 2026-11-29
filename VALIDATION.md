@@ -35,3 +35,11 @@ Physical-device/emulator navigation, touch/keyboard handling and screenshots at 
 Expo packages, SVG, gesture handler and native storage were aligned with SDK 58's compatibility manifest. Lucide was updated to a release supporting React 19. The native SVG build failure is resolved. Font imports target only the seven used faces.
 
 The scoped `@expo/fingerprint` override uses patched minimatch 11.0.1 or newer for [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249). Its ignored-path matcher was smoke-tested; npm audit reports zero vulnerabilities after installation. Recheck the override when Expo updates its own minimatch dependency.
+
+## Follow-up validation — 22 November 2026
+
+Fixed shared storage so web static rendering does not access window/localStorage, while Android and iOS retain persisted sessions. API and public Supabase configuration are environment-only. Removed the legacy Vercel catch-all rewrite so Expo static routes resolve individually; installation uses npm ci with the repaired dependency graph.
+
+Typecheck, 11 mobile tests, and the complete 14-route web export pass. Hosted admin schema checks also pass. The previously completed private-fixture live API checks remain the integration evidence; a fresh test-account login check was blocked by automatic tool policy and was not retried. The APK in public/motosync.apk is an older artifact, not a newly compiled Android app. Native JS exports do not update that APK.
+
+Final Android and iOS JavaScript/Hermes exports also passed on 22 November 2026 (dist-native). Physical-device testing and signed APK/IPA compilation remain outstanding.

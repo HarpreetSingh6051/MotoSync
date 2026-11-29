@@ -61,7 +61,7 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
     <AnimatedPressable
       style={[
         styles.button,
-        Shadows.blueGlow,
+
         (disabled || loading) && styles.disabled,
         animatedStyle,
         style,
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   button: {
     height: TouchTargets.primaryButtonHeight,
     borderRadius: Radii.button,
-    backgroundColor: Colors.blue,
+    backgroundColor: Colors.lime,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -109,3 +109,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 })
+

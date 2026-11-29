@@ -1,22 +1,28 @@
-import { LiveRiderScreen } from '@/components/LiveRiderScreen'
 import { demoMode } from '@/lib/environment'
 import React, { useState } from 'react'
 import {
   StyleSheet,
   Text,
+  TextInput,
   View,
   ScrollView,
   Pressable,
   RefreshControl,
   useWindowDimensions,
 } from 'react-native'
-import { useRouter, useLocalSearchParams } from 'expo-router'
+import { Redirect, useRouter, useLocalSearchParams, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Calendar,
+  ChevronRight,
   Clock,
   MapPin,
   CloudSun,
+  Hash,
+  Plus,
+  Receipt,
   Volume2,
   VolumeX,
   Play,
@@ -31,6 +37,7 @@ import {
 } from 'lucide-react-native'
 import {
   Colors,
+  Intro,
   Radii,
   Spacing,
   Typography,
@@ -47,7 +54,11 @@ import {
   BottomSheet,
   PullToRefreshWheel,
   EqualizerIcon,
+  Skeleton,
 } from '@/components/ui'
+import { useRiderSession } from '@/context/RiderSession'
+import { riderRequest } from '@/lib/riderApi'
+import { signOut } from '@/lib/riderAuth'
 import { useRides } from '@/lib/data'
 import { profiles, garage, reelClips } from '@/lib/mockData'
 import { useAppStore } from '@/store/useAppStore'
@@ -55,9 +66,888 @@ import { useSound } from '@/context/SoundContext'
 import { triggerHaptic } from '@/lib/haptics'
 import type { ReelClip } from '@/types'
 
-export default function HomeScreen() {
-  return demoMode ? <View style={{flex:1,backgroundColor:Colors.background}}><Text style={{color:Colors.blue,padding:Spacing.md}}>DEMO ? sample data and simulated actions</Text><DemoScreen /></View> : <LiveRiderScreen screen="home" />
+interface HomeDashboardData {
+  profile: {
+    id: string
+    name: string
+    avatarUrl: string | null
+    primaryBike: string | null
+    isGuest: boolean
+  }
+  nextRide: {
+    id: string
+    title: string
+    startTime: string
+    meetupLabel: string
+    routeSummary: string
+    distanceLabel: string
+    status: string
+    riders: { id: string; name: string; avatarUrl: string | null }[]
+    totalRiders: number
+  } | null
+  activePack: {
+    rideId: string | null
+    rideTitle: string | null
+    liveRiderCount: number
+  }
+  hazards: {
+    id: string
+    rideId: string
+    rideTitle: string
+    reporterName: string
+    createdAt: string
+  }[]
+  pendingSettlements: {
+    count: number
+    totalAmount: number
+    currency: string
+  }
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function greetingForHour() {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
+
+function formatRideDate(value?: string) {
+  if (!value) return 'Date TBA'
+  const ts = Date.parse(value)
+  if (!Number.isFinite(ts)) return 'Date TBA'
+  return new Date(ts).toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function formatHazardAge(value?: string) {
+  if (!value) return 'Just now'
+  const ts = Date.parse(value)
+  if (!Number.isFinite(ts)) return 'Recent'
+  const mins = Math.max(0, Math.round((Date.now() - ts) / 60000))
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.round(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+export default function HomeScreen() {
+  return demoMode ? (
+    <View style={{ flex: 1, backgroundColor: Colors.background }}>
+      <Text style={{ color: Colors.blue, padding: Spacing.md }}>
+        DEMO · sample data and simulated actions
+      </Text>
+      <DemoScreen />
+    </View>
+  ) : (
+    <LiveHomeScreen />
+  )
+}
+
+function HomeSkeleton() {
+  return (
+    <View style={homeStyles.stack}>
+      <View style={homeStyles.greetingRow}>
+        <View style={homeStyles.greetingTextCol}>
+          <Skeleton width="42%" height={TouchTargets.iconButtonSize / 3} />
+          <Skeleton width="68%" height={TouchTargets.iconButtonSize / 2} />
+        </View>
+        <Skeleton
+          width={TouchTargets.minTouch}
+          height={TouchTargets.minTouch}
+          borderRadius={Radii.full}
+        />
+      </View>
+      <GlassCard variant="card">
+        <View style={homeStyles.cardStack}>
+          <Skeleton width="32%" height={Spacing.xl} borderRadius={Radii.pill} />
+          <Skeleton width="80%" height={Spacing.xxl} />
+          <Skeleton width="64%" height={Spacing.lg} />
+          <Skeleton width="56%" height={Spacing.lg} />
+          <Skeleton width="100%" height={TouchTargets.primaryButtonHeight} borderRadius={Radii.button} />
+        </View>
+      </GlassCard>
+      <GlassCard variant="card">
+        <View style={homeStyles.cardStack}>
+          <Skeleton width="44%" height={Spacing.xl} />
+          <Skeleton width="62%" height={Spacing.lg} />
+        </View>
+      </GlassCard>
+      <Skeleton width="100%" height={TouchTargets.primaryButtonHeight} borderRadius={Radii.md} />
+      <View style={homeStyles.actionsRow}>
+        <Skeleton width="31%" height={TouchTargets.primaryButtonHeight} borderRadius={Radii.md} />
+        <Skeleton width="31%" height={TouchTargets.primaryButtonHeight} borderRadius={Radii.md} />
+        <Skeleton width="31%" height={TouchTargets.primaryButtonHeight} borderRadius={Radii.md} />
+      </View>
+    </View>
+  )
+}
+
+function LiveHomeScreen() {
+  const { session, ready, guest } = useRiderSession()
+  const router = useRouter()
+  const queryClient = useQueryClient()
+
+  const [rideSheetOpen, setRideSheetOpen] = useState(false)
+  const [planSheetOpen, setPlanSheetOpen] = useState(false)
+  const [joinSheetOpen, setJoinSheetOpen] = useState(false)
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false)
+  const [inviteCode, setInviteCode] = useState('')
+  const [joinError, setJoinError] = useState('')
+  const [actionBusy, setActionBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  const homeQuery = useQuery({
+    queryKey: ['home', session?.user.id],
+    enabled: Boolean(ready && session),
+    queryFn: () => riderRequest<HomeDashboardData>('home'),
+  })
+
+  if (!ready) {
+    return (
+      <SafeAreaView edges={['top', 'right', 'left']} style={homeStyles.screen}>
+        <View style={homeStyles.shell}>
+          <HomeSkeleton />
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  if (!session) {
+    return <Redirect href={'/auth' as Href} />
+  }
+
+  const data = homeQuery.data
+  const displayName = data?.profile.name || session.user.name || 'Rider'
+  const firstName = displayName.trim().split(/\s+/)[0] || 'Rider'
+  const nextRide = data?.nextRide ?? null
+  const activePack = data?.activePack ?? { rideId: null, rideTitle: null, liveRiderCount: 0 }
+  const hazards = data?.hazards ?? []
+  const pending = data?.pendingSettlements ?? { count: 0, totalAmount: 0, currency: 'INR' }
+
+  const handleJoinWithCode = async () => {
+    const trimmed = inviteCode.trim()
+    if (trimmed.length < 4) {
+      setJoinError('Enter a valid ride invite code.')
+      return
+    }
+    setActionBusy(true)
+    setJoinError('')
+    try {
+      await riderRequest('packs/join', {
+        code: trimmed,
+      })
+      triggerHaptic('success')
+      setInviteCode('')
+      setJoinSheetOpen(false)
+      setNotice('Joined ride. Pulling latest schedule.')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['home'] }),
+        queryClient.invalidateQueries({ queryKey: ['rides'] }),
+        queryClient.invalidateQueries({ queryKey: ['pack'] }),
+        queryClient.invalidateQueries({ queryKey: ['rider'] }),
+      ])
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Could not join ride. Retry.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  const handleLeaveNextRide = async () => {
+    if (!nextRide) return
+    setActionBusy(true)
+    try {
+      await riderRequest('rider/actions', {
+        operation: 'leave_ride',
+        target_id: nextRide.id,
+      })
+      triggerHaptic('selection')
+      setRideSheetOpen(false)
+      setNotice('Updated your ride RSVP.')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['home'] }),
+        queryClient.invalidateQueries({ queryKey: ['rider'] }),
+      ])
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not update RSVP.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  const handleSignOut = async () => {
+    setActionBusy(true)
+    try {
+      await signOut()
+      setAccountSheetOpen(false)
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Sign out failed.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  return (
+    <SafeAreaView edges={['top', 'right', 'left']} style={homeStyles.screen}>
+      <ScrollView
+        contentContainerStyle={homeStyles.shell}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={homeQuery.isRefetching}
+            onRefresh={() => {
+              triggerHaptic('light')
+              void homeQuery.refetch()
+            }}
+            tintColor={Colors.blue}
+            colors={[Colors.blue]}
+          />
+        }
+      >
+        {homeQuery.isPending && !data ? (
+          <HomeSkeleton />
+        ) : homeQuery.isError && !data ? (
+          <View style={homeStyles.stack}>
+            <View style={homeStyles.greetingRow}>
+              <View style={homeStyles.greetingTextCol}>
+                <Text style={homeStyles.greetingLabel}>{greetingForHour()}</Text>
+                <Text style={homeStyles.greetingName} numberOfLines={1}>
+                  {firstName}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open rider account"
+                onPress={() => {
+                  triggerHaptic('selection')
+                  router.push('/profile' as any)
+                }}
+              >
+                <Avatar name={displayName} size="md" />
+              </Pressable>
+            </View>
+            <GlassCard glow="violet">
+              <View style={homeStyles.cardStack}>
+                <Text style={homeStyles.cardTitle}>Couldn’t load your home feed</Text>
+                <Text accessibilityRole="alert" numberOfLines={2} style={homeStyles.errorText}>
+                  {homeQuery.error instanceof Error
+                    ? homeQuery.error.message
+                    : 'Check your connection and try again.'}
+                </Text>
+                <SecondaryButton
+                  title="Retry"
+                  onPress={() => void homeQuery.refetch()}
+                />
+              </View>
+            </GlassCard>
+          </View>
+        ) : (
+          <View style={homeStyles.stack}>
+            {/* 1. Greeting row with avatar */}
+            <View style={homeStyles.greetingRow}>
+              <View style={homeStyles.greetingTextCol}>
+                <Text style={homeStyles.greetingLabel}>{greetingForHour()}</Text>
+                <Text style={homeStyles.greetingName} numberOfLines={1}>
+                  {firstName}
+                </Text>
+                <Text style={homeStyles.greetingMeta} numberOfLines={1}>
+                  {data?.profile.primaryBike ||
+                    (guest ? 'Guest session · Tap avatar to save' : 'Ready to ride')}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open rider account"
+                hitSlop={Spacing.sm}
+                onPress={() => {
+                  triggerHaptic('selection')
+                  router.push('/profile' as any)
+                }}
+              >
+                <Avatar
+                  name={displayName}
+                  uri={data?.profile.avatarUrl}
+                  size="md"
+                  isLive={activePack.liveRiderCount > 0}
+                />
+              </Pressable>
+            </View>
+
+            {!!notice && (
+              <Text accessibilityLiveRegion="polite" numberOfLines={2} style={homeStyles.noticeText}>
+                {notice}
+              </Text>
+            )}
+
+            {/* 2. Next-ride hero card OR Empty state */}
+            {nextRide ? (
+              <GlassCard glow="blue">
+                <View style={homeStyles.cardStack}>
+                  <View style={homeStyles.rowBetween}>
+                    <Pill
+                      label={nextRide.status === 'ongoing' ? 'LIVE RIDE' : 'NEXT RIDE'}
+                      tone={nextRide.status === 'ongoing' ? 'green' : 'blue'}
+                      size="sm"
+                    />
+                    {!!nextRide.distanceLabel && (
+                      <Text style={homeStyles.monoTag} numberOfLines={1}>
+                        {nextRide.distanceLabel}
+                      </Text>
+                    )}
+                  </View>
+
+                  <Text style={homeStyles.heroTitle} numberOfLines={2}>
+                    {nextRide.title}
+                  </Text>
+
+                  <View style={homeStyles.metaList}>
+                    <View style={homeStyles.metaLine}>
+                      <Calendar size={Spacing.lg} color={Colors.blue} />
+                      <Text style={homeStyles.metaText} numberOfLines={1}>
+                        {formatRideDate(nextRide.startTime)}
+                      </Text>
+                    </View>
+                    <View style={homeStyles.metaLine}>
+                      <MapPin size={Spacing.lg} color={Colors.violet} />
+                      <Text style={homeStyles.metaText} numberOfLines={1}>
+                        {nextRide.meetupLabel}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={homeStyles.rowBetween}>
+                    <AvatarStack
+                      users={nextRide.riders.map((r) => ({ name: r.name, uri: r.avatarUrl }))}
+                      max={4}
+                      size="sm"
+                    />
+                    <Text style={homeStyles.captionText}>
+                      {nextRide.totalRiders} {nextRide.totalRiders === 1 ? 'rider' : 'riders'} going
+                    </Text>
+                  </View>
+
+                  <PrimaryButton
+                    title="Open ride"
+                    onPress={() => {
+                      triggerHaptic('light')
+                      router.push(`/ride/${nextRide.id}` as Href)
+                    }}
+                  />
+                </View>
+              </GlassCard>
+            ) : (
+              <GlassCard glow="blue">
+                <View style={homeStyles.cardStack}>
+                  <Pill label="READY TO ROLL" tone="blue" size="sm" />
+                  <Text style={homeStyles.heroTitle}>No rides yet</Text>
+                  <Text numberOfLines={2} style={homeStyles.cardBody}>
+                    Join a club ride or enter an invite code to ride with your pack.
+                  </Text>
+                  <PrimaryButton
+                    title="Plan a ride"
+                    onPress={() => {
+                      triggerHaptic('light')
+                      router.push('/rides?plan=1' as Href)
+                    }}
+                  />
+                </View>
+              </GlassCard>
+            )}
+
+            {/* 3. Active pack status card */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Active pack status. Tap to open My Pack."
+              onPress={() => {
+                triggerHaptic('selection')
+                router.push('/(tabs)/pack' as Href)
+              }}
+            >
+              <GlassCard
+                variant="card"
+                glow={activePack.liveRiderCount > 0 ? 'green' : 'none'}
+              >
+                <View style={homeStyles.rowBetween}>
+                  <View style={homeStyles.packLeft}>
+                    <View style={homeStyles.packTitleRow}>
+                      <Radio
+                        size={Spacing.lg}
+                        color={activePack.liveRiderCount > 0 ? Colors.green : Colors.blue}
+                      />
+                      <Text style={homeStyles.cardTitle}>Active pack</Text>
+                      <Pill
+                        label={activePack.liveRiderCount > 0 ? 'LIVE' : 'STANDBY'}
+                        tone={activePack.liveRiderCount > 0 ? 'green' : 'neutral'}
+                        size="sm"
+                      />
+                    </View>
+                    <Text numberOfLines={1} style={homeStyles.cardBody}>
+                      {activePack.liveRiderCount > 0
+                        ? `${activePack.liveRiderCount} ${
+                            activePack.liveRiderCount === 1 ? 'rider' : 'riders'
+                          } on ${activePack.rideTitle || 'active run'}`
+                        : 'No active pack right now · Open My Pack'}
+                    </Text>
+                  </View>
+                  <View style={homeStyles.packCountCol}>
+                    <Text style={homeStyles.packCount}>{activePack.liveRiderCount}</Text>
+                    <ChevronRight size={Spacing.lg} color={Colors.textSecondary} />
+                  </View>
+                </View>
+              </GlassCard>
+            </Pressable>
+
+            {/* 4. Recent hazards strip (+ pending settlements summary link when non-zero) */}
+            <View style={homeStyles.sectionBlock}>
+              <View style={homeStyles.rowBetween}>
+                <Text style={homeStyles.sectionLabel}>RECENT HAZARDS</Text>
+                {pending.count > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="View pending ride expenses"
+                    onPress={() => {
+                      triggerHaptic('selection')
+                      router.push('/(tabs)/splits' as Href)
+                    }}
+                  >
+                    <Pill
+                      label={`${pending.currency} ${pending.totalAmount.toFixed(0)} pending`}
+                      tone="violet"
+                      size="sm"
+                    />
+                  </Pressable>
+                )}
+              </View>
+
+              {hazards.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={homeStyles.hazardStrip}
+                >
+                  {hazards.map((hazard) => (
+                    <GlassCard key={hazard.id} variant="card" glow="red" style={homeStyles.hazardCard}>
+                      <View style={homeStyles.hazardTop}>
+                        <AlertTriangle size={Spacing.lg} color={Colors.red} />
+                        <Text style={homeStyles.hazardAge} numberOfLines={1}>
+                          {formatHazardAge(hazard.createdAt)}
+                        </Text>
+                      </View>
+                      <Text style={homeStyles.hazardTitle} numberOfLines={1}>
+                        {hazard.rideTitle}
+                      </Text>
+                      <Text style={homeStyles.captionText} numberOfLines={1}>
+                        Flagged by {hazard.reporterName}
+                      </Text>
+                    </GlassCard>
+                  ))}
+                </ScrollView>
+              ) : (
+                <GlassCard variant="subtle">
+                  <View style={homeStyles.allClearRow}>
+                    <Pill label="ALL CLEAR" tone="green" size="sm" />
+                    <Text numberOfLines={1} style={homeStyles.allClearText}>
+                      No recent road hazards reported
+                    </Text>
+                  </View>
+                </GlassCard>
+              )}
+            </View>
+
+            {/* 5. Quick actions row (secondary controls only to keep max 1 primary CTA) */}
+            <View style={homeStyles.sectionBlock}>
+              <Text style={homeStyles.sectionLabel}>QUICK ACTIONS</Text>
+              <View style={homeStyles.actionsRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Plan a ride"
+                  style={({ pressed }) => [
+                    homeStyles.quickTile,
+                    pressed && homeStyles.quickTilePressed,
+                  ]}
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    router.push('/rides?plan=1' as Href)
+                  }}
+                >
+                  <Plus size={Spacing.xl} color={Colors.lime} />
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={homeStyles.quickLabel}>
+                    Plan a ride
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add expense"
+                  style={({ pressed }) => [
+                    homeStyles.quickTile,
+                    pressed && homeStyles.quickTilePressed,
+                  ]}
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    router.push('/(tabs)/splits' as Href)
+                  }}
+                >
+                  <Receipt size={Spacing.xl} color={Colors.blue} />
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={homeStyles.quickLabel}>
+                    Add expense
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Join with code"
+                  style={({ pressed }) => [
+                    homeStyles.quickTile,
+                    pressed && homeStyles.quickTilePressed,
+                  ]}
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    setJoinError('')
+                    setJoinSheetOpen(true)
+                  }}
+                >
+                  <Hash size={Spacing.xl} color={Colors.violet} />
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={homeStyles.quickLabel}>
+                    Join with code
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Ride detail sheet */}
+      <BottomSheet visible={rideSheetOpen} onClose={() => setRideSheetOpen(false)}>
+        {nextRide && (
+          <View style={homeStyles.sheetStack}>
+            <Pill
+              label={nextRide.status === 'ongoing' ? 'LIVE RIDE' : 'UPCOMING RIDE'}
+              tone={nextRide.status === 'ongoing' ? 'green' : 'blue'}
+              size="sm"
+            />
+            <Text style={homeStyles.heroTitle}>{nextRide.title}</Text>
+            <Text numberOfLines={2} style={homeStyles.cardBody}>
+              {nextRide.routeSummary}
+            </Text>
+            <View style={homeStyles.metaLine}>
+              <Calendar size={Spacing.lg} color={Colors.blue} />
+              <Text style={homeStyles.metaText} numberOfLines={1}>
+                {formatRideDate(nextRide.startTime)}
+              </Text>
+            </View>
+            <View style={homeStyles.metaLine}>
+              <MapPin size={Spacing.lg} color={Colors.violet} />
+              <Text style={homeStyles.metaText} numberOfLines={1}>
+                {nextRide.meetupLabel}
+              </Text>
+            </View>
+            <SecondaryButton
+              title="Open My Pack"
+              onPress={() => {
+                setRideSheetOpen(false)
+                router.push('/(tabs)/pack' as Href)
+              }}
+            />
+            <SecondaryButton
+              title="Leave ride"
+              variant="danger"
+              loading={actionBusy}
+              onPress={() => void handleLeaveNextRide()}
+            />
+          </View>
+        )}
+      </BottomSheet>
+
+      {/* Plan a ride sheet */}
+      <BottomSheet visible={planSheetOpen} onClose={() => setPlanSheetOpen(false)}>
+        <View style={homeStyles.sheetStack}>
+          <Text style={homeStyles.heroTitle}>Plan a ride</Text>
+          <Text numberOfLines={2} style={homeStyles.cardBody}>
+            Browse club rides in Discover or join a pack run with an invite code.
+          </Text>
+          <SecondaryButton
+            title="Browse club rides"
+            onPress={() => {
+              setPlanSheetOpen(false)
+              router.push('/(tabs)/discover' as Href)
+            }}
+          />
+          <SecondaryButton
+            title="Join with code"
+            variant="ghost"
+            onPress={() => {
+              setPlanSheetOpen(false)
+              setJoinError('')
+              setJoinSheetOpen(true)
+            }}
+          />
+        </View>
+      </BottomSheet>
+
+      {/* Join with code sheet */}
+      <BottomSheet visible={joinSheetOpen} onClose={() => setJoinSheetOpen(false)}>
+        <View style={homeStyles.sheetStack}>
+          <Text style={homeStyles.heroTitle}>Join with code</Text>
+          <Text numberOfLines={2} style={homeStyles.cardBody}>
+            Paste the ride invite code shared by your road captain.
+          </Text>
+          <TextInput
+            accessibilityLabel="Ride invite code"
+            value={inviteCode}
+            onChangeText={(text) => {
+              setInviteCode(text)
+              setJoinError('')
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
+            placeholderTextColor={Colors.textMuted}
+            style={homeStyles.input}
+          />
+          {!!joinError && (
+            <Text accessibilityRole="alert" numberOfLines={2} style={homeStyles.errorText}>
+              {joinError}
+            </Text>
+          )}
+          <SecondaryButton
+            title="Join ride"
+            loading={actionBusy}
+            onPress={() => void handleJoinWithCode()}
+          />
+        </View>
+      </BottomSheet>
+
+      {/* Account sheet */}
+      <BottomSheet visible={accountSheetOpen} onClose={() => setAccountSheetOpen(false)}>
+        <View style={homeStyles.sheetStack}>
+          <View style={homeStyles.greetingRow}>
+            <View style={homeStyles.greetingTextCol}>
+              <Text style={homeStyles.heroTitle} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <Text style={homeStyles.cardBody} numberOfLines={1}>
+                {data?.profile.primaryBike || (guest ? 'Guest account' : session.user.email || 'Active rider')}
+              </Text>
+            </View>
+            <Avatar name={displayName} uri={data?.profile.avatarUrl} size="lg" />
+          </View>
+          {guest ? (
+            <SecondaryButton
+              title="Upgrade guest account"
+              onPress={() => {
+                setAccountSheetOpen(false)
+                router.push('/auth?upgrade=1' as Href)
+              }}
+            />
+          ) : null}
+          <SecondaryButton
+            title="Sign out"
+            variant="danger"
+            loading={actionBusy}
+            onPress={() => void handleSignOut()}
+          />
+        </View>
+      </BottomSheet>
+    </SafeAreaView>
+  )
+}
+
+const homeStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  shell: {
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: Intro.pageMax,
+    alignSelf: 'center',
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xxxl,
+  },
+  stack: {
+    gap: Spacing.lg,
+  },
+  cardStack: {
+    gap: Spacing.md,
+  },
+  sheetStack: {
+    gap: Spacing.md,
+    paddingBottom: Spacing.lg,
+  },
+  greetingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  greetingTextCol: {
+    flex: 1,
+    gap: Spacing.xxs,
+  },
+  greetingLabel: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+  },
+  greetingName: {
+    ...Typography.titleLarge,
+    color: Colors.text,
+  },
+  greetingMeta: {
+    ...Typography.bodySmall,
+    color: Colors.textMuted,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  monoTag: {
+    ...Typography.telemetryMonoSmall,
+    color: Colors.blue,
+  },
+  heroTitle: {
+    ...Typography.title,
+    color: Colors.text,
+  },
+  cardTitle: {
+    ...Typography.headline,
+    color: Colors.text,
+  },
+  cardBody: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+  },
+  metaList: {
+    gap: Spacing.xs,
+  },
+  metaLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  metaText: {
+    ...Typography.bodySmall,
+    color: Colors.textSecondary,
+    flex: 1,
+  },
+  captionText: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+  },
+  noticeText: {
+    ...Typography.bodySmall,
+    color: Colors.blue,
+  },
+  errorText: {
+    ...Typography.bodySmall,
+    color: Colors.violet,
+  },
+  packLeft: {
+    flex: 1,
+    gap: Spacing.xs,
+  },
+  packTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  packCountCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  packCount: {
+    ...Typography.telemetryMonoLarge,
+    color: Colors.lime,
+  },
+  sectionBlock: {
+    gap: Spacing.sm,
+  },
+  sectionLabel: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+    letterSpacing: Spacing.xxs / 2,
+  },
+  hazardStrip: {
+    gap: Spacing.sm,
+    paddingRight: Spacing.sm,
+  },
+  hazardCard: {
+    minWidth: TouchTargets.primaryButtonHeight * 3,
+  },
+  hazardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginBottom: Spacing.xs,
+  },
+  hazardAge: {
+    ...Typography.caption,
+    color: Colors.red,
+  },
+  hazardTitle: {
+    ...Typography.headline,
+    color: Colors.text,
+  },
+  allClearRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  allClearText: {
+    ...Typography.bodySmall,
+    color: Colors.textSecondary,
+    flex: 1,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  quickTile: {
+    flex: 1,
+    minHeight: TouchTargets.minTouch + Spacing.lg,
+    backgroundColor: Colors.card,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+  },
+  quickTilePressed: {
+    backgroundColor: Colors.cardHover,
+  },
+  quickLabel: {
+    ...Typography.caption,
+    color: Colors.text,
+    textAlign: 'center',
+  },
+  input: {
+    ...Typography.body,
+    color: Colors.text,
+    backgroundColor: Colors.surface,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+    borderRadius: Radii.sm,
+    minHeight: TouchTargets.minTouch,
+    paddingHorizontal: Spacing.md,
+  },
+})
 function DemoScreen() {
   const router = useRouter()
   const params = useLocalSearchParams<{ sheet?: string }>()

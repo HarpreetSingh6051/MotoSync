@@ -1,47 +1,99 @@
-import { LiveRiderScreen } from '@/components/LiveRiderScreen'
 import { demoMode } from '@/lib/environment'
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
-  Pressable,
   useWindowDimensions,
 } from 'react-native'
+import { Redirect, useLocalSearchParams, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg'
+import { useQuery } from '@tanstack/react-query'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated'
+import Svg, {
+  Circle,
+  Defs,
+  G,
+  Line,
+  LinearGradient,
+  Path,
+  Polyline,
+  Stop,
+  Text as SvgText,
+} from 'react-native-svg'
+import { emitSosAlert } from '@/lib/notifications'
 import {
-  Radio,
-  Phone,
   AlertTriangle,
   BatteryCharging,
+  Compass,
+  Crosshair,
+  Crown,
+  Fuel,
   Gauge,
+  LocateFixed,
+  Map as MapIcon,
   Navigation,
+  Navigation2,
+  PauseCircle,
+  Phone,
+  Radio,
   ShieldAlert,
+  Siren,
+  Users,
   Check,
   X,
-  Compass,
 } from 'lucide-react-native'
 import {
   Colors,
+  Intro,
+  Motion,
   Radii,
-  Spacing,
-  Typography,
-  TouchTargets,
   Shadows,
+  Spacing,
+  TouchTargets,
+  Typography,
 } from '@/theme/tokens'
 import {
-  GlassCard,
-  PrimaryButton,
-  SecondaryButton,
-  Pill,
-  BottomSheet,
   AnimatedNumber,
   Avatar,
+  BottomSheet,
+  GlassCard,
+  Pill,
+  PrimaryButton,
+  SecondaryButton,
+  Skeleton,
 } from '@/components/ui'
+import { useRiderSession } from '@/context/RiderSession'
+import { riderRequest } from '@/lib/riderApi'
+import {
+  batteryThrottleMs,
+  bearingDegrees,
+  createPackSocket,
+  distanceMeters,
+  formatDistanceBadge,
+  formatLastSeen,
+  isRiderStale,
+  readBatteryPercent,
+  type CaptainCommand,
+  type GeoPoint,
+  type HazardType,
+  type PackData,
+  type PackHazard,
+  type PackRiderLive,
+} from '@/lib/livePack'
 import { triggerHaptic } from '@/lib/haptics'
+import { useReducedMotion } from '@/lib/motion'
 import { useAppStore } from '@/store/useAppStore'
-import { useLocalSearchParams } from 'expo-router'
 
 interface PackRider {
   id: string
@@ -108,8 +160,1390 @@ const MOCK_RIDERS: PackRider[] = [
 ]
 
 export default function PackScreen() {
-  return demoMode ? <View style={{flex:1,backgroundColor:Colors.background}}><Text style={{color:Colors.blue,padding:Spacing.md}}>DEMO ? sample data and simulated actions</Text><DemoScreen /></View> : <LiveRiderScreen screen="pack" />
+  return demoMode ? (
+    <View style={{ flex: 1, backgroundColor: Colors.background }}>
+      <Text style={{ color: Colors.blue, padding: Spacing.md }}>
+        DEMO · sample data and simulated actions
+      </Text>
+      <DemoScreen />
+    </View>
+  ) : (
+    <LivePackScreen />
+  )
 }
+
+const HAZARD_OPTIONS: { type: HazardType; label: string; hint: string }[] = [
+  { type: 'pothole', label: 'Pothole', hint: 'Rough patch or crater ahead' },
+  { type: 'police', label: 'Police', hint: 'Checkpoint or speed trap' },
+  { type: 'accident', label: 'Accident', hint: 'Lane blocked or crash' },
+  { type: 'fuel', label: 'Fuel', hint: 'Fuel station or low tank stop' },
+]
+
+function projectToCanvas(
+  point: GeoPoint,
+  center: GeoPoint,
+  width: number,
+  height: number,
+  zoomScale: number,
+) {
+  const latScale = 111320
+  const lngScale = 111320 * Math.max(0.2, Math.cos((center.lat * Math.PI) / 180))
+  const dxMeters = (point.lng - center.lng) * lngScale
+  const dyMeters = (point.lat - center.lat) * latScale
+  const pxPerMeter = (Math.min(width, height) / 2200) * zoomScale
+  return {
+    x: width / 2 + dxMeters * pxPerMeter,
+    y: height / 2 - dyMeters * pxPerMeter,
+  }
+}
+
+function LivePackScreen() {
+  const { session, ready } = useRiderSession()
+  const router = useRouter()
+  const params = useLocalSearchParams<{ packId?: string }>()
+  const { width, height } = useWindowDimensions()
+  const reduced = useReducedMotion()
+
+  const targetPackId = params.packId || 'active'
+
+  const packQuery = useQuery({
+    queryKey: ['pack', session?.user.id, targetPackId],
+    enabled: Boolean(ready && session),
+    queryFn: () => riderRequest<{ pack: PackData | null }>(`packs/${targetPackId}`),
+  })
+
+  const [viewMode, setViewMode] = useState<'map' | 'radar'>('map')
+  const [liveRiders, setLiveRiders] = useState<Record<string, PackRiderLive>>({})
+  const [liveHazards, setLiveHazards] = useState<PackHazard[]>([])
+  const [focusedRiderId, setFocusedRiderId] = useState<string | null>(null)
+  const [zoomScale, setZoomScale] = useState(1)
+  const [socketState, setSocketState] = useState<'connected' | 'reconnecting' | 'disconnected'>('reconnecting')
+  const [permissionDenied, setPermissionDenied] = useState(false)
+  const [gpsOff, setGpsOff] = useState(false)
+  const [selfCoords, setSelfCoords] = useState<GeoPoint | null>(null)
+  const [selfHeading, setSelfHeading] = useState(0)
+  const [batteryPct, setBatteryPct] = useState<number | null>(null)
+  const [hazardSheetOpen, setHazardSheetOpen] = useState(false)
+  const [hazardBusy, setHazardBusy] = useState(false)
+  const [sosCountdown, setSosCountdown] = useState<number | null>(null)
+  const [bannerAlert, setBannerAlert] = useState<string>('')
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  const socketRef = useRef<ReturnType<typeof createPackSocket>>(null)
+  const sosTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const sosStartRef = useRef<number>(0)
+
+  const pack = packQuery.data?.pack ?? null
+  const packId = pack?.id ?? null
+
+  // Snap points: 0 = collapsed, 1 = half, 2 = expanded
+  const snapHeights = useMemo(
+    () => [
+      TouchTargets.primaryButtonHeight + Spacing.xxxl * 2,
+      Math.round(height * 0.44),
+      Math.round(height * 0.76),
+    ],
+    [height],
+  )
+  const [snapIndex, setSnapIndex] = useState(1)
+  const sheetHeight = useSharedValue(snapHeights[1])
+
+  const snapTo = useCallback(
+    (idx: number) => {
+      const clamped = Math.max(0, Math.min(2, idx))
+      setSnapIndex(clamped)
+      const target = snapHeights[clamped]
+      sheetHeight.value = reduced ? target : withSpring(target, Motion.spring)
+    },
+    [reduced, sheetHeight, snapHeights],
+  )
+
+  useEffect(() => {
+    sheetHeight.value = snapHeights[snapIndex]
+  }, [snapHeights, snapIndex, sheetHeight])
+
+  // Refresh stale-rider clock every 5s
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  // Merge initial pack riders/hazards
+  useEffect(() => {
+    if (!pack) return
+    setLiveRiders((prev) => {
+      const next = { ...prev }
+      for (const r of pack.riders) {
+        if (!next[r.id]) next[r.id] = r
+      }
+      return next
+    })
+    setLiveHazards(pack.hazards)
+  }, [pack])
+
+  // Socket lifecycle & auto-reconnect
+  const connectSocket = useCallback(() => {
+    if (!packId) return
+    if (socketRef.current) {
+      socketRef.current.disconnect()
+      socketRef.current = null
+    }
+    const socket = createPackSocket(packId)
+    if (!socket) {
+      setSocketState('disconnected')
+      return
+    }
+    socketRef.current = socket
+    setSocketState('reconnecting')
+
+    socket.on('connect', () => {
+      setSocketState('connected')
+      socket.emit('join_pack', { packId })
+    })
+    socket.on('disconnect', () => {
+      setSocketState('reconnecting')
+    })
+    socket.on('connect_error', () => {
+      setSocketState('disconnected')
+    })
+    socket.on('pack_snapshot', (payload: { riders?: PackRiderLive[] }) => {
+      if (!Array.isArray(payload?.riders)) return
+      setLiveRiders((prev) => {
+        const next = { ...prev }
+        for (const r of payload.riders!) next[r.id] = { ...next[r.id], ...r }
+        return next
+      })
+    })
+    socket.on('rider_location', (payload: { rider?: PackRiderLive }) => {
+      const r = payload?.rider
+      if (!r?.id) return
+      setLiveRiders((prev) => ({
+        ...prev,
+        [r.id]: { ...prev[r.id], ...r },
+      }))
+    })
+    socket.on('hazard_reported', (hazard: PackHazard) => {
+      if (!hazard?.id) return
+      setLiveHazards((prev) => [hazard, ...prev.filter((h) => h.id !== hazard.id)].slice(0, 12))
+      triggerHaptic('warning')
+    })
+    socket.on('sos_triggered', (payload: { riderName?: string; lat?: number; lng?: number; rideId?: string }) => {
+      triggerHaptic('heavy')
+      setBannerAlert(`SOS triggered by ${payload?.riderName || 'a rider'}!`)
+      emitSosAlert({
+        id: `sos-${Date.now()}`,
+        riderName: payload?.riderName || 'Pack Rider',
+        lat: payload?.lat ?? null,
+        lng: payload?.lng ?? null,
+        rideId: payload?.rideId ?? null,
+      })
+    })
+    socket.on(
+      'captain_signal',
+      (payload: { command?: CaptainCommand; senderName?: string }) => {
+        triggerHaptic('warning')
+        const labels: Record<CaptainCommand, string> = {
+          regroup: 'Regroup call',
+          slow_down: 'Slow down',
+          rest_stop: 'Rest stop ahead',
+        }
+        const label = payload?.command ? labels[payload.command] : 'Pack signal'
+        setBannerAlert(`${payload?.senderName || 'Captain'}: ${label}`)
+      },
+    )
+  }, [packId])
+
+  useEffect(() => {
+    if (!packId) return
+    connectSocket()
+    return () => {
+      const socket = socketRef.current
+      if (socket) {
+        socket.emit('leave_pack', { packId })
+        socket.disconnect()
+        socketRef.current = null
+      }
+    }
+  }, [packId, connectSocket])
+
+  // Battery-aware location tracking + cleanup
+  const startLocationWatch = useCallback(async () => {
+    if (!packId) return () => {}
+    let batterySub: { remove: () => void } | null = null
+    let locationSub: { remove: () => void } | null = null
+    let webWatchId: number | null = null
+    let active = true
+
+    const currentBat = await readBatteryPercent()
+    if (active) setBatteryPct(currentBat)
+    const throttle = batteryThrottleMs(currentBat)
+
+    const emitPosition = (lat: number, lng: number, heading: number, speedMps: number | null, bat: number | null) => {
+      if (!active) return
+      setSelfCoords({ lat, lng })
+      setSelfHeading(Number.isFinite(heading) ? heading : 0)
+      const speedKmh = speedMps != null && speedMps >= 0 ? Math.round(speedMps * 3.6) : 0
+      socketRef.current?.emit('location_update', {
+        packId,
+        lat,
+        lng,
+        heading: Number.isFinite(heading) ? heading : 0,
+        speedKmh,
+        battery: bat,
+      })
+    }
+
+    if (Platform.OS === 'web') {
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        setPermissionDenied(false)
+        setGpsOff(false)
+        webWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            emitPosition(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              pos.coords.heading ?? 0,
+              pos.coords.speed,
+              currentBat,
+            )
+          },
+          (err) => {
+            if (err.code === 1) setPermissionDenied(true)
+            else setGpsOff(true)
+          },
+          {
+            enableHighAccuracy: (currentBat ?? 100) > 20,
+            maximumAge: throttle.timeInterval,
+            timeout: 10000,
+          },
+        )
+      } else {
+        setGpsOff(true)
+      }
+    } else {
+      try {
+        const Location = await import('expo-location')
+        const Battery = await import('expo-battery')
+        const servicesOn = await Location.hasServicesEnabledAsync()
+        if (!servicesOn && active) {
+          setGpsOff(true)
+          return () => {}
+        }
+        const { status } = await Location.requestForegroundPermissionsAsync()
+        if (status !== 'granted') {
+          if (active) setPermissionDenied(true)
+          return () => {}
+        }
+        if (active) {
+          setPermissionDenied(false)
+          setGpsOff(false)
+        }
+        batterySub = Battery.addBatteryLevelListener(({ batteryLevel }) => {
+          if (active && batteryLevel >= 0) setBatteryPct(Math.round(batteryLevel * 100))
+        })
+        locationSub = await Location.watchPositionAsync(
+          {
+            accuracy:
+              (currentBat ?? 100) > 20
+                ? Location.Accuracy.High
+                : Location.Accuracy.Balanced,
+            timeInterval: throttle.timeInterval,
+            distanceInterval: throttle.distanceInterval,
+          },
+          (loc) => {
+            emitPosition(
+              loc.coords.latitude,
+              loc.coords.longitude,
+              loc.coords.heading ?? 0,
+              loc.coords.speed,
+              currentBat,
+            )
+          },
+        )
+      } catch {
+        if (active) setGpsOff(true)
+      }
+    }
+
+    return () => {
+      active = false
+      locationSub?.remove()
+      batterySub?.remove()
+      if (webWatchId != null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(webWatchId)
+      }
+    }
+  }, [packId])
+
+  useEffect(() => {
+    let cleanup: (() => void) | undefined
+    startLocationWatch().then((fn) => {
+      cleanup = fn
+    })
+    return () => {
+      cleanup?.()
+    }
+  }, [startLocationWatch])
+
+  useEffect(() => {
+    return () => {
+      if (sosTimerRef.current) clearInterval(sosTimerRef.current)
+    }
+  }, [])
+
+  const ridersList = useMemo(() => {
+    const list = Object.values(liveRiders)
+    return list.sort((a, b) => {
+      if (a.isCaptain && !b.isCaptain) return -1
+      if (!a.isCaptain && b.isCaptain) return 1
+      return a.name.localeCompare(b.name)
+    })
+  }, [liveRiders])
+
+  const liveCount = useMemo(
+    () => ridersList.filter((r) => !isRiderStale(r.lastSeenAt, nowMs)).length,
+    [ridersList, nowMs],
+  )
+
+  const defaultCenter: GeoPoint = useMemo(() => {
+    const focused = ridersList.find((r) => r.id === focusedRiderId)
+    if (focused?.lat != null && focused?.lng != null) {
+      return { lat: focused.lat, lng: focused.lng }
+    }
+    if (selfCoords) return selfCoords
+    const firstWithCoords = ridersList.find((r) => r.lat != null && r.lng != null)
+    if (firstWithCoords) return { lat: firstWithCoords.lat!, lng: firstWithCoords.lng! }
+    if (pack?.routePolyline.length) return pack.routePolyline[0]
+    return { lat: 12.9716, lng: 77.5946 }
+  }, [focusedRiderId, pack, ridersList, selfCoords])
+
+  const handleHazardSelect = async (type: HazardType) => {
+    if (!packId) return
+    setHazardBusy(true)
+    try {
+      const created = await riderRequest<PackHazard>('hazards', {
+        rideId: packId,
+        type,
+        lat: selfCoords?.lat,
+        lng: selfCoords?.lng,
+      })
+      socketRef.current?.emit('hazard_ping', {
+        packId,
+        type,
+        lat: selfCoords?.lat,
+        lng: selfCoords?.lng,
+      })
+      setLiveHazards((prev) => [created, ...prev.filter((h) => h.id !== created.id)].slice(0, 12))
+      triggerHaptic('warning')
+      setHazardSheetOpen(false)
+      setBannerAlert(`Hazard pinged: ${type}`)
+    } catch (err) {
+      setBannerAlert(err instanceof Error ? err.message : 'Could not send hazard.')
+    } finally {
+      setHazardBusy(false)
+    }
+  }
+
+  const startSosHold = () => {
+    if (!packId) return
+    sosStartRef.current = Date.now()
+    setSosCountdown(3)
+    triggerHaptic('medium')
+    if (sosTimerRef.current) clearInterval(sosTimerRef.current)
+    sosTimerRef.current = setInterval(() => {
+      const elapsed = Date.now() - sosStartRef.current
+      if (elapsed >= 1000) {
+        if (sosTimerRef.current) {
+          clearInterval(sosTimerRef.current)
+          sosTimerRef.current = null
+        }
+        setSosCountdown(null)
+        triggerHaptic('heavy')
+        socketRef.current?.emit('sos_alert', {
+          packId,
+          lat: selfCoords?.lat,
+          lng: selfCoords?.lng,
+        })
+        setBannerAlert('SOS alert sent to your entire pack!')
+      } else {
+        const nextStep = elapsed < 350 ? 3 : elapsed < 700 ? 2 : 1
+        setSosCountdown(nextStep)
+        triggerHaptic('light')
+      }
+    }, 250)
+  }
+
+  const cancelSosHold = () => {
+    if (sosTimerRef.current) {
+      clearInterval(sosTimerRef.current)
+      sosTimerRef.current = null
+    }
+    setSosCountdown(null)
+  }
+
+  const sendCaptainCommand = (command: CaptainCommand, label: string) => {
+    if (!packId) return
+    triggerHaptic('success')
+    socketRef.current?.emit('captain_command', { packId, command })
+    setBannerAlert(`Captain command sent: ${label}`)
+  }
+
+  const sheetDrag = Gesture.Pan()
+    .runOnJS(true)
+    .onEnd(({ translationY }) => {
+      if (translationY < -Spacing.xxxl) snapTo(snapIndex + 1)
+      else if (translationY > Spacing.xxxl) snapTo(snapIndex - 1)
+    })
+
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({
+    height: sheetHeight.value,
+  }))
+
+  const fabAnimatedStyle = useAnimatedStyle(() => ({
+    bottom: sheetHeight.value + Spacing.md,
+    opacity: snapIndex === 2 ? 0 : 1,
+  }))
+
+  if (!ready) {
+    return (
+      <SafeAreaView style={packStyles.screen}>
+        <View style={packStyles.stateShell}>
+          <Skeleton width="60%" height={Spacing.xxl} />
+          <Skeleton width="100%" height={TouchTargets.primaryButtonHeight * 4} borderRadius={Radii.card} />
+          <Skeleton width="100%" height={TouchTargets.primaryButtonHeight * 2} borderRadius={Radii.card} />
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  if (!session) return <Redirect href={'/auth' as Href} />
+
+  if (packQuery.isPending && !packQuery.data) {
+    return (
+      <SafeAreaView style={packStyles.screen}>
+        <View style={packStyles.stateShell}>
+          <Skeleton width="55%" height={Spacing.xxl} />
+          <Skeleton width="100%" height={TouchTargets.primaryButtonHeight * 5} borderRadius={Radii.card} />
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  if (packQuery.isError) {
+    return (
+      <SafeAreaView style={packStyles.screen}>
+        <View style={packStyles.stateShell}>
+          <GlassCard glow="violet">
+            <View style={packStyles.stateStack}>
+              <Text style={packStyles.title}>Pack unavailable</Text>
+              <Text accessibilityRole="alert" numberOfLines={2} style={packStyles.errorText}>
+                {packQuery.error instanceof Error
+                  ? packQuery.error.message
+                  : 'Could not load your active pack.'}
+              </Text>
+              <SecondaryButton title="Retry" onPress={() => void packQuery.refetch()} />
+            </View>
+          </GlassCard>
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  if (!pack) {
+    return (
+      <SafeAreaView style={packStyles.screen}>
+        <View style={packStyles.stateShell}>
+          <GlassCard glow="blue">
+            <View style={packStyles.stateStack}>
+              <Pill label="STANDBY" tone="neutral" size="sm" />
+              <Text style={packStyles.title}>No active pack</Text>
+              <Text numberOfLines={2} style={packStyles.bodyText}>
+                Join an upcoming ride in Discover or enter a ride code on Home to see your pack live.
+              </Text>
+              <PrimaryButton
+                title="Explore rides"
+                onPress={() => router.push('/(tabs)/discover' as Href)}
+              />
+            </View>
+          </GlassCard>
+        </View>
+      </SafeAreaView>
+    )
+  }
+
+  const mapWidth = Math.min(width, Intro.pageMax)
+  const mapHeight = height
+  const polylinePoints = pack.routePolyline
+    .map((pt) => {
+      const p = projectToCanvas(pt, defaultCenter, mapWidth, mapHeight, zoomScale)
+      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`
+    })
+    .join(' ')
+
+  const radarSize = Math.min(mapWidth - Spacing.xxxl, Spacing.huge * 6)
+  const radarCenter = radarSize / 2
+  const radarMaxRadius = radarCenter - Spacing.lg
+
+  const statusTone =
+    socketState === 'connected'
+      ? 'green'
+      : socketState === 'reconnecting'
+        ? 'violet'
+        : 'red'
+  const statusLabel =
+    socketState === 'connected'
+      ? 'LIVE'
+      : socketState === 'reconnecting'
+        ? 'RECONNECTING'
+        : 'OFFLINE'
+
+  return (
+    <SafeAreaView edges={['top', 'right', 'left']} style={packStyles.screen}>
+      {/* Full-Screen Viewport */}
+      <View style={packStyles.viewport}>
+        {viewMode === 'map' ? (
+          <View style={packStyles.mapLayer}>
+            <Svg width={mapWidth} height={mapHeight} style={StyleSheet.absoluteFill}>
+              {/* Google-style dark map grid & road contours */}
+              {[0.2, 0.4, 0.6, 0.8].map((f) => (
+                <G key={f}>
+                  <Line
+                    x1={0}
+                    y1={mapHeight * f}
+                    x2={mapWidth}
+                    y2={mapHeight * f}
+                    stroke={Colors.surface}
+                    strokeWidth={Intro.line}
+                  />
+                  <Line
+                    x1={mapWidth * f}
+                    y1={0}
+                    x2={mapWidth * f}
+                    y2={mapHeight}
+                    stroke={Colors.surface}
+                    strokeWidth={Intro.line}
+                  />
+                </G>
+              ))}
+              {polylinePoints ? (
+                <Polyline
+                  points={polylinePoints}
+                  fill="none"
+                  stroke={Colors.blue}
+                  strokeWidth={Spacing.xs}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+            </Svg>
+
+            {/* Red Hazard Pins */}
+            {liveHazards.map((hazard, idx) => {
+              const coord =
+                hazard.lat != null && hazard.lng != null
+                  ? { lat: hazard.lat, lng: hazard.lng }
+                  : {
+                      lat: defaultCenter.lat + (idx + 1) * 0.002,
+                      lng: defaultCenter.lng - (idx + 1) * 0.0015,
+                    }
+              const pos = projectToCanvas(coord, defaultCenter, mapWidth, mapHeight, zoomScale)
+              return (
+                <View
+                  key={hazard.id}
+                  style={[
+                    packStyles.hazardPin,
+                    {
+                      left: Math.max(Spacing.lg, Math.min(mapWidth - Spacing.xxxl, pos.x - Spacing.md)),
+                      top: Math.max(Spacing.huge * 2, Math.min(mapHeight - snapHeights[0] - Spacing.xxxl, pos.y - Spacing.md)),
+                    },
+                  ]}
+                  accessibilityLabel={`Hazard: ${hazard.type}`}
+                >
+                  <AlertTriangle size={Spacing.lg} color={Colors.text} />
+                </View>
+              )
+            })}
+
+            {/* Rider Markers */}
+            {ridersList.map((rider, idx) => {
+              const coord =
+                rider.lat != null && rider.lng != null
+                  ? { lat: rider.lat, lng: rider.lng }
+                  : {
+                      lat: defaultCenter.lat + (idx - 1) * 0.0018,
+                      lng: defaultCenter.lng + (idx - 1) * 0.0014,
+                    }
+              const pos = projectToCanvas(coord, defaultCenter, mapWidth, mapHeight, zoomScale)
+              const stale = isRiderStale(rider.lastSeenAt, nowMs)
+              const focused = focusedRiderId === rider.id
+              return (
+                <Pressable
+                  key={rider.id}
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    setFocusedRiderId(rider.id)
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${rider.name}, ${rider.role}`}
+                  style={[
+                    packStyles.mapMarkerWrap,
+                    stale && packStyles.staleMarker,
+                    {
+                      left: Math.max(Spacing.lg, Math.min(mapWidth - Spacing.huge, pos.x - Spacing.lg)),
+                      top: Math.max(Spacing.huge * 2, Math.min(mapHeight - snapHeights[0] - Spacing.huge, pos.y - Spacing.lg)),
+                    },
+                  ]}
+                >
+                  {rider.isCaptain && (
+                    <View style={packStyles.crownBadge}>
+                      <Crown size={Spacing.md} color={Colors.background} />
+                    </View>
+                  )}
+                  <View
+                    style={[
+                      packStyles.markerCore,
+                      focused && packStyles.markerFocused,
+                      stale && packStyles.markerStaleBorder,
+                    ]}
+                  >
+                    <Avatar
+                      name={rider.name}
+                      uri={rider.avatarUrl}
+                      size="sm"
+                      borderColor={stale ? Colors.textDisabled : Colors.blue}
+                    />
+                  </View>
+                  <View
+                    style={[
+                      packStyles.headingBadge,
+                      { transform: [{ rotate: `${rider.heading}deg` }] },
+                    ]}
+                  >
+                    <Navigation2
+                      size={Spacing.md}
+                      color={stale ? Colors.textMuted : Colors.lime}
+                      fill={stale ? Colors.textMuted : Colors.lime}
+                    />
+                  </View>
+                  <Text style={packStyles.markerInitial} numberOfLines={1}>
+                    {rider.name.split(' ')[0]}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        ) : (
+          /* Handlebar-readable SVG Radar View */
+          <View style={packStyles.radarLayer}>
+            <Svg width={radarSize} height={radarSize}>
+              {[0.33, 0.66, 1].map((ring, idx) => (
+                <G key={ring}>
+                  <Circle
+                    cx={radarCenter}
+                    cy={radarCenter}
+                    r={radarMaxRadius * ring}
+                    fill="none"
+                    stroke={Colors.border}
+                    strokeWidth={Intro.line}
+                    strokeDasharray={idx < 2 ? '4 4' : undefined}
+                  />
+                  <SvgText
+                    x={radarCenter + Spacing.xs}
+                    y={radarCenter - radarMaxRadius * ring + Spacing.md}
+                    fill={Colors.textMuted}
+                    fontSize={Spacing.sm + Spacing.xxs}
+                  >
+                    {idx === 0 ? '250m' : idx === 1 ? '500m' : '1km'}
+                  </SvgText>
+                </G>
+              ))}
+              <Line
+                x1={radarCenter}
+                y1={Spacing.lg}
+                x2={radarCenter}
+                y2={radarSize - Spacing.lg}
+                stroke={Colors.border}
+                strokeWidth={Intro.line}
+              />
+              <Line
+                x1={Spacing.lg}
+                y1={radarCenter}
+                x2={radarSize - Spacing.lg}
+                y2={radarCenter}
+                stroke={Colors.border}
+                strokeWidth={Intro.line}
+              />
+              {/* Center self beacon */}
+              <Circle cx={radarCenter} cy={radarCenter} r={Spacing.sm} fill={Colors.lime} />
+              {/* Riders by relative bearing & distance */}
+              {ridersList.map((rider, idx) => {
+                const target =
+                  rider.lat != null && rider.lng != null
+                    ? { lat: rider.lat, lng: rider.lng }
+                    : {
+                        lat: defaultCenter.lat + (idx - 1) * 0.002,
+                        lng: defaultCenter.lng + (idx - 1) * 0.002,
+                      }
+                const dist = distanceMeters(defaultCenter, target)
+                const relBearing = ((bearingDegrees(defaultCenter, target) - selfHeading) * Math.PI) / 180
+                const scaledR = Math.min(radarMaxRadius, (dist / 1000) * radarMaxRadius)
+                const rx = radarCenter + Math.sin(relBearing) * scaledR
+                const ry = radarCenter - Math.cos(relBearing) * scaledR
+                const stale = isRiderStale(rider.lastSeenAt, nowMs)
+                return (
+                  <G key={rider.id}>
+                    <Circle
+                      cx={rx}
+                      cy={ry}
+                      r={Spacing.md}
+                      fill={stale ? Colors.surface : Colors.card}
+                      stroke={stale ? Colors.textDisabled : rider.isCaptain ? Colors.lime : Colors.blue}
+                      strokeWidth={Spacing.xxs}
+                    />
+                    <SvgText
+                      x={rx}
+                      y={ry + Spacing.xs}
+                      fill={stale ? Colors.textMuted : Colors.text}
+                      fontSize={Spacing.sm + Spacing.xxs}
+                      fontWeight="700"
+                      textAnchor="middle"
+                    >
+                      {rider.name[0]?.toUpperCase() || 'R'}
+                    </SvgText>
+                  </G>
+                )
+              })}
+              {/* Red hazard blips */}
+              {liveHazards.map((h, idx) => {
+                const target =
+                  h.lat != null && h.lng != null
+                    ? { lat: h.lat, lng: h.lng }
+                    : { lat: defaultCenter.lat + 0.0025 * (idx + 1), lng: defaultCenter.lng }
+                const dist = distanceMeters(defaultCenter, target)
+                const relBearing = ((bearingDegrees(defaultCenter, target) - selfHeading) * Math.PI) / 180
+                const scaledR = Math.min(radarMaxRadius, (dist / 1000) * radarMaxRadius)
+                const hx = radarCenter + Math.sin(relBearing) * scaledR
+                const hy = radarCenter - Math.cos(relBearing) * scaledR
+                return (
+                  <Circle
+                    key={h.id}
+                    cx={hx}
+                    cy={hy}
+                    r={Spacing.sm - Spacing.xxs}
+                    fill={Colors.red}
+                  />
+                )
+              })}
+            </Svg>
+          </View>
+        )}
+
+        {/* Top Bar Overlay */}
+        <View style={packStyles.topOverlay}>
+          <GlassCard style={packStyles.topCard}>
+            <View style={packStyles.topRow}>
+              <View style={packStyles.topMeta}>
+                <Text style={packStyles.packTitle} numberOfLines={1}>
+                  {pack.title}
+                </Text>
+                <View style={packStyles.topChips}>
+                  <Pill label={`${liveCount} live`} tone="blue" size="sm" />
+                  <Pill label={statusLabel} tone={statusTone} size="sm" />
+                </View>
+              </View>
+
+              <View style={packStyles.toggleGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Map view"
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    setViewMode('map')
+                  }}
+                  style={[packStyles.toggleBtn, viewMode === 'map' && packStyles.toggleBtnActive]}
+                >
+                  <MapIcon
+                    size={Spacing.lg}
+                    color={viewMode === 'map' ? Colors.background : Colors.textSecondary}
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Radar view"
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    setViewMode('radar')
+                  }}
+                  style={[packStyles.toggleBtn, viewMode === 'radar' && packStyles.toggleBtnActive]}
+                >
+                  <Compass
+                    size={Spacing.lg}
+                    color={viewMode === 'radar' ? Colors.background : Colors.textSecondary}
+                  />
+                </Pressable>
+              </View>
+            </View>
+          </GlassCard>
+
+          {/* Status & Error Banners */}
+          {permissionDenied && (
+            <View style={packStyles.bannerWarn}>
+              <Text style={packStyles.bannerText} numberOfLines={1}>
+                Location permission denied
+              </Text>
+              <Pressable onPress={() => void startLocationWatch()}>
+                <Text style={packStyles.bannerAction}>Allow</Text>
+              </Pressable>
+            </View>
+          )}
+          {gpsOff && !permissionDenied && (
+            <View style={packStyles.bannerWarn}>
+              <Text style={packStyles.bannerText} numberOfLines={1}>
+                GPS is off · Turn on location services
+              </Text>
+            </View>
+          )}
+          {socketState !== 'connected' && (
+            <View style={packStyles.bannerWarn}>
+              <Text style={packStyles.bannerText} numberOfLines={1}>
+                Socket disconnected · Auto-reconnecting
+              </Text>
+              <Pressable onPress={connectSocket}>
+                <Text style={packStyles.bannerAction}>Retry</Text>
+              </Pressable>
+            </View>
+          )}
+          {!!bannerAlert && (
+            <View style={packStyles.bannerAlert}>
+              <Text style={packStyles.bannerText} numberOfLines={1}>
+                {bannerAlert}
+              </Text>
+              <Pressable onPress={() => setBannerAlert('')}>
+                <X size={Spacing.lg} color={Colors.text} />
+              </Pressable>
+            </View>
+          )}
+        </View>
+
+        {/* Floating Action Buttons (large touch targets, always above sheet) */}
+        <Animated.View
+          pointerEvents={snapIndex === 2 ? 'none' : 'box-none'}
+          style={[packStyles.fabColumn, fabAnimatedStyle]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Recenter map"
+            onPress={() => {
+              triggerHaptic('selection')
+              setFocusedRiderId(null)
+              setZoomScale(1)
+            }}
+            style={packStyles.fabNeutral}
+          >
+            <LocateFixed size={Spacing.xl} color={Colors.text} />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ping hazard"
+            onPress={() => {
+              triggerHaptic('light')
+              setHazardSheetOpen(true)
+            }}
+            style={packStyles.fabCoral}
+          >
+            <AlertTriangle size={Spacing.xl} color={Colors.background} />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hold 1 second to send SOS"
+            onPressIn={startSosHold}
+            onPressOut={cancelSosHold}
+            style={packStyles.fabSos}
+          >
+            {sosCountdown != null ? (
+              <Text style={packStyles.sosCountdown}>{sosCountdown}</Text>
+            ) : (
+              <Siren size={Spacing.xl} color={Colors.text} />
+            )}
+          </Pressable>
+        </Animated.View>
+
+        {/* 3-Snap-Point Bottom Sheet */}
+        <Animated.View style={[packStyles.bottomSheet, sheetAnimatedStyle]}>
+          <GestureDetector gesture={sheetDrag}>
+            <Pressable
+              style={packStyles.sheetHandleArea}
+              onPress={() => snapTo((snapIndex + 1) % 3)}
+              accessibilityRole="button"
+              accessibilityLabel="Resize pack sheet"
+            >
+              <View style={packStyles.sheetHandle} />
+              <View style={packStyles.sheetHeaderRow}>
+                <Text style={packStyles.sheetTitle}>Pack riders ({ridersList.length})</Text>
+                {batteryPct != null && (
+                  <Text style={packStyles.captionText}>
+                    {batteryPct <= 20 ? `Battery saver ${batteryPct}%` : `Battery ${batteryPct}%`}
+                  </Text>
+                )}
+              </View>
+            </Pressable>
+          </GestureDetector>
+
+          <ScrollView
+            contentContainerStyle={packStyles.sheetScroll}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Road Captain Controls */}
+            {pack.isCaptain && (
+              <View style={packStyles.captainRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  style={packStyles.captainChip}
+                  onPress={() => sendCaptainCommand('regroup', 'Regroup call')}
+                >
+                  <Users size={Spacing.lg} color={Colors.lime} />
+                  <Text style={packStyles.captainText} numberOfLines={1}>
+                    Regroup call
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  style={packStyles.captainChip}
+                  onPress={() => sendCaptainCommand('slow_down', 'Slow down')}
+                >
+                  <Gauge size={Spacing.lg} color={Colors.violet} />
+                  <Text style={packStyles.captainText} numberOfLines={1}>
+                    Slow down
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  style={packStyles.captainChip}
+                  onPress={() => sendCaptainCommand('rest_stop', 'Rest stop')}
+                >
+                  <PauseCircle size={Spacing.lg} color={Colors.blue} />
+                  <Text style={packStyles.captainText} numberOfLines={1}>
+                    Rest stop
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* Rider List */}
+            {ridersList.map((rider) => {
+              const stale = isRiderStale(rider.lastSeenAt, nowMs)
+              const dist =
+                rider.lat != null && rider.lng != null
+                  ? distanceMeters(defaultCenter, { lat: rider.lat, lng: rider.lng })
+                  : null
+              const focused = focusedRiderId === rider.id
+              return (
+                <Pressable
+                  key={rider.id}
+                  onPress={() => {
+                    triggerHaptic('selection')
+                    setFocusedRiderId(rider.id)
+                  }}
+                  accessibilityRole="button"
+                  style={[
+                    packStyles.riderRow,
+                    focused && packStyles.riderRowFocused,
+                    stale && packStyles.staleMarker,
+                  ]}
+                >
+                  <Avatar name={rider.name} uri={rider.avatarUrl} size="md" isLive={!stale} />
+                  <View style={packStyles.riderInfo}>
+                    <View style={packStyles.riderNameRow}>
+                      <Text style={packStyles.riderName} numberOfLines={1}>
+                        {rider.name}
+                      </Text>
+                      {rider.isCaptain && <Crown size={Spacing.md} color={Colors.lime} />}
+                    </View>
+                    <Text style={packStyles.captionText} numberOfLines={1}>
+                      {rider.speedKmh} km/h ·{' '}
+                      {rider.battery != null ? `${rider.battery}% · ` : ''}
+                      {formatLastSeen(rider.lastSeenAt, nowMs)}
+                    </Text>
+                  </View>
+                  <View style={packStyles.distanceBadge}>
+                    <Text style={packStyles.distanceText}>
+                      {formatDistanceBadge(dist)}
+                    </Text>
+                  </View>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        </Animated.View>
+      </View>
+
+      {/* Hazard Ping 4-Type Sheet */}
+      <BottomSheet visible={hazardSheetOpen} onClose={() => setHazardSheetOpen(false)}>
+        <View style={packStyles.hazardSheetStack}>
+          <Text style={packStyles.title}>Ping road hazard</Text>
+          <Text numberOfLines={2} style={packStyles.bodyText}>
+            Broadcasts an alert pin to everyone in your pack.
+          </Text>
+          <View style={packStyles.hazardGrid}>
+            {HAZARD_OPTIONS.map((opt) => (
+              <Pressable
+                key={opt.type}
+                disabled={hazardBusy}
+                onPress={() => void handleHazardSelect(opt.type)}
+                style={packStyles.hazardOption}
+                accessibilityRole="button"
+              >
+                {opt.type === 'fuel' ? (
+                  <Fuel size={Spacing.xl} color={Colors.violet} />
+                ) : (
+                  <AlertTriangle size={Spacing.xl} color={Colors.red} />
+                )}
+                <Text style={packStyles.riderName}>{opt.label}</Text>
+                <Text numberOfLines={1} style={packStyles.captionText}>
+                  {opt.hint}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </BottomSheet>
+    </SafeAreaView>
+  )
+}
+
+const packStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  stateShell: {
+    flex: 1,
+    width: '100%',
+    maxWidth: Intro.pageMax,
+    alignSelf: 'center',
+    padding: Spacing.lg,
+    justifyContent: 'center',
+    gap: Spacing.lg,
+  },
+  stateStack: {
+    gap: Spacing.md,
+  },
+  title: {
+    ...Typography.title,
+    color: Colors.text,
+  },
+  bodyText: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+  },
+  captionText: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+  },
+  errorText: {
+    ...Typography.bodySmall,
+    color: Colors.violet,
+  },
+  viewport: {
+    flex: 1,
+    width: '100%',
+    maxWidth: Intro.pageMax,
+    alignSelf: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  mapLayer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  radarLayer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.background,
+  },
+  topOverlay: {
+    position: 'absolute',
+    top: Spacing.md,
+    left: Spacing.md,
+    right: Spacing.md,
+    gap: Spacing.xs,
+  },
+  topCard: {
+    padding: Spacing.none,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  topMeta: {
+    flex: 1,
+    gap: Spacing.xs,
+  },
+  packTitle: {
+    ...Typography.headline,
+    color: Colors.text,
+  },
+  topChips: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+  },
+  toggleGroup: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.sm,
+    padding: Spacing.xxs,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+  },
+  toggleBtn: {
+    minWidth: TouchTargets.minTouch,
+    minHeight: TouchTargets.minTouch,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radii.badge,
+  },
+  toggleBtnActive: {
+    backgroundColor: Colors.lime,
+  },
+  bannerWarn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.violetSoft,
+    borderWidth: Intro.line,
+    borderColor: Colors.violetBorder,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  bannerAlert: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.redSoft,
+    borderWidth: Intro.line,
+    borderColor: Colors.redBorder,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  bannerText: {
+    ...Typography.bodySmall,
+    color: Colors.text,
+    flex: 1,
+  },
+  bannerAction: {
+    ...Typography.caption,
+    color: Colors.lime,
+    paddingLeft: Spacing.sm,
+  },
+  hazardPin: {
+    position: 'absolute',
+    width: TouchTargets.minTouch - Spacing.md,
+    height: TouchTargets.minTouch - Spacing.md,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.red,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: Intro.line,
+    borderColor: Colors.text,
+  },
+  mapMarkerWrap: {
+    position: 'absolute',
+    alignItems: 'center',
+  },
+  staleMarker: {
+    opacity: 0.45,
+  },
+  crownBadge: {
+    position: 'absolute',
+    top: -Spacing.sm,
+    right: -Spacing.xs,
+    zIndex: 2,
+    width: Spacing.lg,
+    height: Spacing.lg,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  markerCore: {
+    borderRadius: Radii.full,
+    padding: Spacing.xxs,
+  },
+  markerFocused: {
+    backgroundColor: Colors.lime,
+  },
+  markerStaleBorder: {
+    backgroundColor: Colors.surface,
+  },
+  headingBadge: {
+    marginTop: Spacing.xxs,
+  },
+  markerInitial: {
+    ...Typography.caption,
+    color: Colors.text,
+  },
+  fabColumn: {
+    position: 'absolute',
+    right: Spacing.md,
+    gap: Spacing.sm,
+    zIndex: 10,
+  },
+  fabNeutral: {
+    width: TouchTargets.primaryButtonHeight,
+    height: TouchTargets.primaryButtonHeight,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.card,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fabCoral: {
+    width: TouchTargets.primaryButtonHeight,
+    height: TouchTargets.primaryButtonHeight,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.violet,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fabSos: {
+    width: TouchTargets.primaryButtonHeight,
+    height: TouchTargets.primaryButtonHeight,
+    borderRadius: Radii.full,
+    backgroundColor: Colors.red,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sosCountdown: {
+    ...Typography.title,
+    color: Colors.text,
+  },
+  bottomSheet: {
+    position: 'absolute',
+    left: Spacing.none,
+    right: Spacing.none,
+    bottom: Spacing.none,
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: Radii.cardLarge,
+    borderTopRightRadius: Radii.cardLarge,
+    borderTopWidth: Intro.line,
+    borderColor: Colors.border,
+    overflow: 'hidden',
+  },
+  sheetHandleArea: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  sheetHandle: {
+    width: Spacing.xxxl,
+    height: Spacing.xs,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.borderLight,
+    alignSelf: 'center',
+  },
+  sheetHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sheetTitle: {
+    ...Typography.headline,
+    color: Colors.text,
+  },
+  sheetScroll: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xxxl,
+    gap: Spacing.sm,
+  },
+  captainRow: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    marginBottom: Spacing.xs,
+  },
+  captainChip: {
+    flex: 1,
+    minHeight: TouchTargets.minTouch,
+    backgroundColor: Colors.card,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+    borderRadius: Radii.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.xs,
+  },
+  captainText: {
+    ...Typography.caption,
+    color: Colors.text,
+  },
+  riderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.card,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+  },
+  riderRowFocused: {
+    borderColor: Colors.lime,
+  },
+  riderInfo: {
+    flex: 1,
+    gap: Spacing.xxs,
+  },
+  riderNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  riderName: {
+    ...Typography.headline,
+    color: Colors.text,
+  },
+  distanceBadge: {
+    backgroundColor: Colors.blueSoft,
+    borderWidth: Intro.line,
+    borderColor: Colors.blueBorder,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+  },
+  distanceText: {
+    ...Typography.telemetryMono,
+    color: Colors.lime,
+  },
+  hazardSheetStack: {
+    gap: Spacing.md,
+    paddingBottom: Spacing.lg,
+  },
+  hazardGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  hazardOption: {
+    width: '48%',
+    minHeight: TouchTargets.primaryButtonHeight + Spacing.lg,
+    backgroundColor: Colors.surface,
+    borderWidth: Intro.line,
+    borderColor: Colors.border,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+})
 function DemoScreen() {
   const { width } = useWindowDimensions()
   const params = useLocalSearchParams<{ rider?: string }>()

@@ -1,3 +1,6 @@
+import { GuestView } from "./GuestView";
+import { Navigation2 } from "lucide-react-native";
+
 import React, { useState } from "react";
 import {
   ScrollView,
@@ -18,7 +21,8 @@ import {
 } from "@/theme/tokens";
 import { PrimaryButton, SecondaryButton, Skeleton } from "@/components/ui";
 import { useRiderSession } from "@/context/RiderSession";
-import { supabase } from "@/lib/supabase";
+import { signOut } from "@/lib/riderAuth";
+import { Redirect, useRouter, type Href } from "expo-router";
 import { riderRequest } from "@/lib/riderApi";
 
 type Row = {
@@ -78,90 +82,36 @@ function Loading() {
 }
 
 export function LiveRiderScreen({ screen }: { screen: Screen }) {
-  const { session, ready } = useRiderSession();
-  const [email, setEmail] = useState(""),
-    [password, setPassword] = useState(""),
-    [authError, setAuthError] = useState(""),
-    [busy, setBusy] = useState(false);
-  async function signIn() {
-    if (!supabase) return;
-    setBusy(true);
-    setAuthError("");
-    try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (error) throw error;
-      setPassword("");
-    } catch (e) {
-      setAuthError(e instanceof Error ? e.message : "Sign in failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { session, ready, guest } = useRiderSession();
+  const router = useRouter();
+  if (!ready)
+    return (
+      <SafeAreaView style={styles.screen}>
+        <Loading />
+      </SafeAreaView>
+    );
+  if (!session) return <Redirect href={"/auth" as Href} />;
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView edges={["top", "right", "left"]} style={styles.screen}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.page}
       >
-        <Text style={styles.brand}>MOTOSYNC</Text>
+        <View style={styles.mast}>
+          <Navigation2 size={25} color={Colors.lime} fill={Colors.lime} />
+          <Text style={styles.brand}>MotoSync</Text>
+          {guest && <Text style={styles.guestLabel}>Guest</Text>}
+        </View>
         <Text style={styles.heading}>{titles[screen]}</Text>
         <Text style={styles.body}>{copy[screen]}</Text>
-        {!ready ? (
-          <Loading />
-        ) : !supabase ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>Connection setup required</Text>
-            <Text style={styles.body}>
-              Configure the EXPO_PUBLIC API URL and Supabase public credentials,
-              then rebuild.
-            </Text>
-          </View>
-        ) : !session ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>Sign in as a rider</Text>
-            <Text style={styles.body}>
-              Use your rider account. Administrator accounts are managed
-              separately.
-            </Text>
-            <TextInput
-              accessibilityLabel="Email"
-              placeholder="Email"
-              placeholderTextColor={Colors.textSecondary}
-              autoCapitalize="none"
-              autoComplete="email"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-              style={styles.input}
-            />
-            <TextInput
-              accessibilityLabel="Password"
-              placeholder="Password"
-              placeholderTextColor={Colors.textSecondary}
-              secureTextEntry
-              autoComplete="current-password"
-              value={password}
-              onChangeText={setPassword}
-              style={styles.input}
-            />
-            {!!authError && (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {authError}
-              </Text>
-            )}
-            <PrimaryButton
-              title="Sign in"
-              loading={busy}
-              disabled={!email.trim() || !password}
-              onPress={signIn}
-            />
-          </View>
-        ) : (
-          <AuthenticatedScreen key={session.user.id + screen} screen={screen} />
+        {guest && screen !== "pack" && <GuestView screen={screen} />}
+        {guest && (
+          <SecondaryButton
+            title="Upgrade guest account"
+            onPress={() => router.push("/auth?upgrade=1" as Href)}
+          />
         )}
+        {<AuthenticatedScreen key={session.user.id + screen} screen={screen} />}
       </ScrollView>
     </SafeAreaView>
   );
@@ -204,14 +154,21 @@ function AuthenticatedScreen({ screen }: { screen: Screen }) {
   return (
     <View style={styles.stack}>
       <View style={styles.row}>
-        <Text style={styles.body}>{session?.user.email}</Text>
-        <SecondaryButton
-          title="Sign out"
-          onPress={async () => {
-            const result = await supabase?.auth.signOut();
-            if (result?.error) setNotice(result.error.message);
-          }}
-        />
+        <Text style={styles.body}>
+          {session?.user.email || session?.user.name}
+        </Text>
+        {!session?.user.isGuest && (
+          <SecondaryButton
+            title="Sign out"
+            onPress={async () => {
+              try {
+                await signOut();
+              } catch (e) {
+                setNotice(e instanceof Error ? e.message : "Sign out failed");
+              }
+            }}
+          />
+        )}
       </View>
       {me.error ? (
         <View style={styles.card}>
@@ -507,10 +464,22 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   page: {
     padding: Spacing.xl,
-    paddingBottom: TouchTargets.tabBarHeight + Spacing.huge,
+    paddingBottom: Spacing.xxxl,
+    maxWidth: 640,
+    width: "100%",
+    alignSelf: "center",
     gap: Spacing.lg,
   },
-  brand: { ...Typography.headline, color: Colors.blue },
+  mast: {
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "center",
+    borderBottomColor: Colors.border,
+    borderBottomWidth: 1,
+    paddingBottom: 16,
+  },
+  guestLabel: { ...Typography.caption, color: Colors.blue, marginLeft: "auto" },
+  brand: { ...Typography.title, color: Colors.text, letterSpacing: -1 },
   heading: Typography.hero,
   title: Typography.title,
   body: Typography.body,
