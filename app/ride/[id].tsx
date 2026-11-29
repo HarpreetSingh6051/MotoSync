@@ -202,6 +202,21 @@ export default function RideDetailScreen() {
     }
   };
 
+  const handleOpenLive = async () => {
+    if (!ride || busy) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await riderRequest(`rides/${ride.id}/live/join`, {});
+      triggerHaptic("success");
+      router.push(`/(tabs)/pack?packId=${ride.id}` as Href);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not join live ride. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRsvp = async (status: "going" | "maybe" | "out") => {
     if (!ride) return;
     setBusy(true);
@@ -253,7 +268,7 @@ export default function RideDetailScreen() {
     setBusy(true);
     setNotice("");
     try {
-      await riderRequest(`rides/${ride.id}`, { status: "cancelled" }, "PATCH");
+      await riderRequest(`rides/${ride.id}/cancel`, {});
       triggerHaptic("warning");
       setMenuOpen(false);
       setNotice("Ride closed.");
@@ -289,7 +304,7 @@ export default function RideDetailScreen() {
     if (ride.status === "ongoing") {
       return {
         label: "Open live map",
-        onPress: () => router.push(`/(tabs)/pack?packId=${ride.id}` as Href),
+        onPress: () => void handleOpenLive(),
       };
     }
     if (ride.isCaptain && ride.status === "upcoming") {
@@ -306,7 +321,7 @@ export default function RideDetailScreen() {
     }
     return {
       label: "Open live map",
-      onPress: () => router.push(`/(tabs)/pack?packId=${ride.id}` as Href),
+      onPress: () => void handleOpenLive(),
     };
   })();
 
