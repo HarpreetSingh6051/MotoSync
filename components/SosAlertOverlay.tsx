@@ -4,7 +4,7 @@ import { useRouter, type Href } from 'expo-router'
 import { AlertTriangle, Navigation, Phone } from 'lucide-react-native'
 import * as Haptics from 'expo-haptics'
 import { PrimaryButton, SecondaryButton } from '@/components/ui'
-import { Colors, Radii, Spacing, Typography } from '@/theme/tokens'
+import { Colors, Radii, Spacing, TypeScale } from '@/theme/tokens'
 import { subscribeSosAlert, type SosAlertPayload } from '@/lib/notifications'
 
 export function SosAlertOverlay() {
@@ -117,18 +117,17 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   eyebrow: {
-    ...Typography.caption,
+    ...TypeScale.label,
     color: Colors.text,
     letterSpacing: 1.5,
-    fontWeight: '700',
   },
   riderName: {
-    ...Typography.hero,
+    ...TypeScale.display,
     color: Colors.text,
     textAlign: 'center',
   },
   distance: {
-    ...Typography.title,
+    ...TypeScale.metricTabular,
     color: Colors.text,
     opacity: 0.9,
   },

@@ -10,13 +10,15 @@ import {
   Users,
 } from 'lucide-react-native'
 import {
-  GlassCard,
+  Card,
+  EmptyState,
+  ErrorState,
   Pill,
   ScreenContainer,
-  SecondaryButton,
+  ScreenHeader,
   Skeleton,
 } from '@/components/ui'
-import { Colors, Radii, Spacing, TouchTargets, Typography } from '@/theme/tokens'
+import { Colors, Radii, Spacing, TouchTargets, TypeScale } from '@/theme/tokens'
 import { riderRequest } from '@/lib/riderApi'
 import { triggerHaptic } from '@/lib/haptics'
 import { emitSosAlert } from '@/lib/notifications'
@@ -116,19 +118,7 @@ export default function NotificationsScreen() {
 
   return (
     <ScreenContainer scrollable={false}>
-      <View style={styles.topBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={Spacing.sm}
-          onPress={() => router.back()}
-          style={styles.backBtn}
-        >
-          <ChevronLeft size={22} color={Colors.text} />
-        </Pressable>
-        <Text style={styles.topTitle}>Notifications</Text>
-        <View style={styles.topSpacer} />
-      </View>
+      <ScreenHeader title="Notifications" onBack={() => router.back()} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -141,21 +131,17 @@ export default function NotificationsScreen() {
             <Skeleton height={84} borderRadius={Radii.card} />
           </View>
         ) : error ? (
-          <GlassCard style={styles.stateCard}>
-            <Text style={styles.errorTitle}>Could not load notifications</Text>
-            <Text style={styles.bodyText} numberOfLines={2}>
-              {error}
-            </Text>
-            <SecondaryButton title="Retry" onPress={load} />
-          </GlassCard>
+          <ErrorState
+            title="Could not load notifications"
+            message={error}
+            onRetry={load}
+          />
         ) : !items.length ? (
-          <GlassCard style={styles.stateCard}>
-            <Bell size={28} color={Colors.textMuted} />
-            <Text style={styles.cardTitle}>All caught up</Text>
-            <Text style={styles.bodyText} numberOfLines={2}>
-              Ride reminders, pack joins, hazards, and split alerts appear here.
-            </Text>
-          </GlassCard>
+          <EmptyState
+            icon={<Bell size={Spacing.xl} color={Colors.textMuted} />}
+            title="All caught up"
+            description="Ride reminders, pack joins, hazards, and split alerts appear here."
+          />
         ) : (
           <View style={styles.listGap}>
             {items.map((item) => (
@@ -164,11 +150,9 @@ export default function NotificationsScreen() {
                 accessibilityRole="button"
                 onPress={() => void handleTap(item)}
               >
-                <GlassCard
-                  style={[
-                    styles.itemCard,
-                    !item.read && styles.unreadCard,
-                  ]}
+                <Card
+                  variant={item.read ? 'flat' : 'elevated'}
+                  style={!item.read ? styles.unreadCard : undefined}
                 >
                   <View style={styles.itemRow}>
                     <View style={styles.iconBox}>{renderIcon(item.type)}</View>
@@ -186,7 +170,7 @@ export default function NotificationsScreen() {
                       </Text>
                     </View>
                   </View>
-                </GlassCard>
+                </Card>
               </Pressable>
             ))}
           </View>
@@ -213,7 +197,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topTitle: {
-    ...Typography.headline,
+    ...TypeScale.headline,
     color: Colors.text,
   },
   topSpacer: {
@@ -232,16 +216,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   errorTitle: {
-    ...Typography.headline,
-    color: Colors.red,
+    ...TypeScale.headline,
+    color: Colors.violet,
   },
   cardTitle: {
-    ...Typography.headline,
+    ...TypeScale.headline,
     color: Colors.text,
     flex: 1,
   },
   bodyText: {
-    ...Typography.body,
+    ...TypeScale.body,
     color: Colors.textSecondary,
   },
   itemCard: {
