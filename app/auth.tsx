@@ -19,7 +19,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRiderSession } from "@/context/RiderSession";
 import { authenticate, AuthError, type AuthAction } from "@/lib/riderAuth";
-import { PrimaryButton, Skeleton } from "@/components/ui";
+import { Card, PrimaryButton, SecondaryButton, Skeleton } from "@/components/ui";
 import { triggerHaptic } from "@/lib/haptics";
 import {
   Colors,
@@ -27,6 +27,7 @@ import {
   Radii,
   Spacing,
   TouchTargets,
+  TypeScale,
   Typography,
 } from "@/theme/tokens";
 
@@ -134,7 +135,7 @@ export default function Auth() {
           <Text style={s.tagline} numberOfLines={1} adjustsFontSizeToFit>
             Plan the ride. Stay with your pack.
           </Text>
-          <View style={s.card}>
+          <Card variant="elevated" style={s.card}>
             {upgrade ? (
               <>
                 <Text style={s.title}>Keep your rider account</Text>
@@ -253,21 +254,16 @@ export default function Auth() {
               }
               onPress={() => void submit(action)}
             />
-          </View>
-          <Pressable
-            accessibilityRole="button"
+          </Card>
+          <SecondaryButton
             disabled={busy || remaining > 0}
-            style={s.textButton}
+            title={upgrade ? "Keep riding as guest" : "Continue as guest"}
             onPress={() => {
               triggerHaptic("selection");
               if (upgrade) router.replace("/home" as Href);
               else void submit("guest");
             }}
-          >
-            <Text style={s.link}>
-              {upgrade ? "Keep riding as guest" : "Continue as guest"}
-            </Text>
-          </Pressable>
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -285,21 +281,16 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   brand: { flexDirection: "row", alignItems: "center", gap: Spacing.md },
-  brandText: { ...Typography.hero, color: Colors.lime },
+  brandText: { ...TypeScale.display, color: Colors.lime },
   tagline: {
-    ...Typography.headline,
+    ...TypeScale.headline,
     color: Colors.textSecondary,
     marginBottom: Spacing.sm,
   },
-  title: Typography.title,
-  body: Typography.body,
+  title: { ...TypeScale.title, color: Colors.text },
+  body: { ...TypeScale.body, color: Colors.textSecondary },
   card: {
     gap: Spacing.lg,
-    padding: Spacing.lg,
-    backgroundColor: Colors.card,
-    borderRadius: Radii.card,
-    borderWidth: Intro.line,
-    borderColor: Colors.border,
   },
   segments: {
     flexDirection: "row",
@@ -315,11 +306,11 @@ const s = StyleSheet.create({
     borderRadius: Radii.sm,
   },
   selected: { backgroundColor: Colors.cardHover },
-  label: Typography.headline,
+  label: { ...TypeScale.headline, color: Colors.text },
   selectedLabel: { color: Colors.lime },
   field: { gap: Spacing.xs },
   input: {
-    ...Typography.body,
+    ...TypeScale.body,
     color: Colors.text,
     backgroundColor: Colors.surface,
     borderRadius: Radii.sm,
@@ -329,7 +320,7 @@ const s = StyleSheet.create({
     paddingHorizontal: Spacing.md,
   },
   invalid: { borderColor: Colors.violet },
-  error: { ...Typography.bodySmall, color: Colors.violet },
+  error: { ...TypeScale.caption, color: Colors.violet },
   textButton: {
     minHeight: TouchTargets.minTouch,
     alignItems: "center",
