@@ -30,10 +30,12 @@ interface PackPreview {
   meetupLabel: string
   riderCount: number
   maxRiders: number
-  inviteCode: string
 }
 
-function normalizeCode(raw: string): string {
+const SHORT_CODE_LENGTH = 8
+const UNAMBIGUOUS_CHAR_RE = /[^23456789ABCDEFGHJKMNPQRSTUVWXYZ]/g
+
+function extractInviteSecret(raw: string): string {
   const trimmed = raw.trim()
   const fromJoin = trimmed.includes('/join/')
     ? trimmed.split('/join/').pop()?.split(/[?#]/)[0] || trimmed
@@ -41,10 +43,14 @@ function normalizeCode(raw: string): string {
   const fromParam = fromJoin.includes('code=')
     ? fromJoin.split('code=').pop()?.split('&')[0] || fromJoin
     : fromJoin
-  return fromParam
+  return fromParam.trim()
+}
+
+function normalizeShortCode(raw: string): string {
+  return extractInviteSecret(raw)
     .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 6)
+    .replace(UNAMBIGUOUS_CHAR_RE, '')
+    .slice(0, SHORT_CODE_LENGTH)
 }
 
 export default function JoinPackScreen() {
@@ -52,7 +58,10 @@ export default function JoinPackScreen() {
   const params = useLocalSearchParams<{ code?: string }>()
   const [permission, requestPermission] = useCameraPermissions()
 
-  const [digits, setDigits] = useState<string[]>(['', '', '', '', '', ''])
+  const [digits, setDigits] = useState<string[]>(
+    Array.from({ length: SHORT_CODE_LENGTH }, () => ''),
+  )
+  const [fullSecret, setFullSecret] = useState<string | null>(null)
   const inputsRef = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([])
 
   const [preview, setPreview] = useState<PackPreview | null>(null)
@@ -63,11 +72,11 @@ export default function JoinPackScreen() {
   const [scannerOpen, setScannerOpen] = useState(false)
   const [scannedLock, setScannedLock] = useState(false)
 
-  const code = digits.join('')
+  const activeCode = fullSecret || digits.join('')
 
-  const fetchPreview = useCallback(async (targetCode: string) => {
-    const clean = normalizeCode(targetCode)
-    if (clean.length < 6) {
+  const fetchPreview = useCallback(async (targetSecret: string) => {
+    const clean = extractInviteSecret(targetSecret)
+    if (clean.length < SHORT_CODE_LENGTH) {
       setPreview(null)
       setErrorMsg(null)
       setErrorCode(null)
@@ -89,6 +98,7 @@ export default function JoinPackScreen() {
       if (msg.toLowerCase().includes('already')) setErrorCode('already_joined')
       else if (msg.toLowerCase().includes('full')) setErrorCode('pack_full')
       else if (msg.toLowerCase().includes('expired')) setErrorCode('expired')
+      else if (msg.toLowerCase().includes('revoked')) setErrorCode('revoked')
       else setErrorCode('invalid')
       triggerHaptic('warning')
     } finally {
@@ -98,26 +108,40 @@ export default function JoinPackScreen() {
 
   useEffect(() => {
     if (params.code) {
-      const clean = normalizeCode(String(params.code))
-      if (clean.length > 0) {
-        const next = Array.from({ length: 6 }, (_, i) => clean[i] ?? '')
-        setDigits(next)
-        if (clean.length === 6) {
-          void fetchPreview(clean)
+      const secret = extractInviteSecret(String(params.code))
+      if (secret.length > SHORT_CODE_LENGTH) {
+        setFullSecret(secret)
+        void fetchPreview(secret)
+      } else {
+        const clean = normalizeShortCode(secret)
+        if (clean.length > 0) {
+          setFullSecret(null)
+          setDigits(Array.from({ length: SHORT_CODE_LENGTH }, (_, i) => clean[i] ?? ''))
+          if (clean.length === SHORT_CODE_LENGTH) {
+            void fetchPreview(clean)
+          }
         }
       }
     }
   }, [params.code, fetchPreview])
 
   const handleDigitChange = (index: number, value: string) => {
-    const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const extracted = extractInviteSecret(value)
+    if (extracted.length > SHORT_CODE_LENGTH) {
+      setFullSecret(extracted)
+      void fetchPreview(extracted)
+      return
+    }
+
+    setFullSecret(null)
+    const cleaned = value.toUpperCase().replace(UNAMBIGUOUS_CHAR_RE, '')
     if (cleaned.length > 1) {
-      const full = normalizeCode(value)
-      const next = Array.from({ length: 6 }, (_, i) => full[i] ?? '')
+      const full = normalizeShortCode(value)
+      const next = Array.from({ length: SHORT_CODE_LENGTH }, (_, i) => full[i] ?? '')
       setDigits(next)
-      const focusIdx = Math.min(full.length, 5)
+      const focusIdx = Math.min(full.length, SHORT_CODE_LENGTH - 1)
       inputsRef.current[focusIdx]?.focus()
-      if (full.length === 6) {
+      if (full.length === SHORT_CODE_LENGTH) {
         void fetchPreview(full)
       }
       return
@@ -126,11 +150,11 @@ export default function JoinPackScreen() {
     const next = [...digits]
     next[index] = cleaned
     setDigits(next)
-    if (cleaned && index < 5) {
+    if (cleaned && index < SHORT_CODE_LENGTH - 1) {
       inputsRef.current[index + 1]?.focus()
     }
     const joined = next.join('')
-    if (joined.length === 6) {
+    if (joined.length === SHORT_CODE_LENGTH) {
       void fetchPreview(joined)
     } else {
       setPreview(null)
@@ -160,24 +184,23 @@ export default function JoinPackScreen() {
 
   const handleBarcodeScanned = ({ data }: { data: string }) => {
     if (scannedLock) return
-    const clean = normalizeCode(data)
-    if (clean.length === 6) {
+    const secret = extractInviteSecret(data)
+    if (secret.length >= SHORT_CODE_LENGTH) {
       setScannedLock(true)
       setScannerOpen(false)
-      const next = Array.from({ length: 6 }, (_, i) => clean[i] ?? '')
-      setDigits(next)
-      void fetchPreview(clean)
+      setFullSecret(secret)
+      void fetchPreview(secret)
     }
   }
 
   const handleJoinPack = async () => {
-    if (!preview) return
+    if (!preview || !activeCode) return
     setJoining(true)
     setErrorMsg(null)
     try {
       const res = await riderRequest<{ ok: boolean; rideId: string }>(
         '/packs/join',
-        { code: preview.inviteCode || code },
+        { code: activeCode },
         'POST',
       )
       triggerHaptic('success')
@@ -207,9 +230,9 @@ export default function JoinPackScreen() {
       </View>
 
       <View style={styles.container}>
-        <Text style={styles.headline}>Enter 6-character invite code</Text>
+        <Text style={styles.headline}>Enter 8-character invite code</Text>
         <Text style={styles.subtext} numberOfLines={2}>
-          Ask your road captain for the pack code or scan their ride QR.
+          Type the 8-character pack code or scan your road captain&apos;s QR invite.
         </Text>
 
         <View style={styles.codeRow}>
@@ -222,7 +245,7 @@ export default function JoinPackScreen() {
               value={digit}
               onChangeText={(val) => handleDigitChange(idx, val)}
               onKeyPress={({ nativeEvent }) => handleKeyPress(idx, nativeEvent.key)}
-              maxLength={6}
+              maxLength={64}
               autoCapitalize="characters"
               autoCorrect={false}
               keyboardType="default"
@@ -254,16 +277,18 @@ export default function JoinPackScreen() {
                 ? 'Pack is full'
                 : errorCode === 'expired'
                   ? 'Invite expired'
-                  : errorCode === 'already_joined'
-                    ? 'Already in pack'
-                    : 'Invalid invite code'}
+                  : errorCode === 'revoked'
+                    ? 'Invite revoked'
+                    : errorCode === 'already_joined'
+                      ? 'Already in pack'
+                      : 'Invalid invite code'}
             </Text>
             <Text style={styles.subtext} numberOfLines={2}>
               {errorMsg}
             </Text>
             <SecondaryButton
               title="Retry"
-              onPress={() => void fetchPreview(code)}
+              onPress={() => void fetchPreview(activeCode)}
             />
           </GlassCard>
         )}
@@ -381,12 +406,12 @@ const styles = StyleSheet.create({
   codeBox: {
     flex: 1,
     height: TouchTargets.primaryButtonHeight,
-    borderRadius: Radii.md,
+    borderRadius: Radii.sm,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
     textAlign: 'center',
-    ...Typography.title,
+    ...Typography.headline,
     color: Colors.text,
   },
   codeBoxFilled: {

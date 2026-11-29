@@ -57,7 +57,7 @@ interface RideDetailData {
   estDurationMin: number;
   startTime: string;
   meetupLabel: string;
-  status: "upcoming" | "ongoing" | "completed";
+  status: "upcoming" | "ongoing" | "completed" | "cancelled";
   visibility: string;
   maxRiders: number;
   shareToken: string;
@@ -250,7 +250,7 @@ export default function RideDetailScreen() {
     setBusy(true);
     setNotice("");
     try {
-      await riderRequest(`rides/${ride.id}`, { status: "completed" }, "PATCH");
+      await riderRequest(`rides/${ride.id}`, { status: "cancelled" }, "PATCH");
       triggerHaptic("warning");
       setMenuOpen(false);
       setNotice("Ride closed.");
@@ -431,7 +431,7 @@ export default function RideDetailScreen() {
                       tone={
                         ride.status === "ongoing"
                           ? "green"
-                          : ride.status === "completed"
+                          : ride.status === "completed" || ride.status === "cancelled"
                             ? "neutral"
                             : "blue"
                       }
@@ -556,7 +556,9 @@ export default function RideDetailScreen() {
       <BottomSheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
         <View style={s.sheetStack}>
           <Text style={s.cardTitle}>Ride options</Text>
-          {ride?.isCaptain && ride.status !== "completed" && (
+          {ride?.isCaptain &&
+            ride.status !== "completed" &&
+            ride.status !== "cancelled" && (
             <>
               <SecondaryButton
                 title="Edit ride"
