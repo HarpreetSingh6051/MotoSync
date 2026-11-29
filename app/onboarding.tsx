@@ -4,12 +4,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useRouter, type Href } from "expo-router";
-import { PrimaryButton } from "@/components/ui";
+import { Card, PrimaryButton } from "@/components/ui";
 import { RideIllustration, slides } from "@/components/onboarding/RideIllustration";
 import { triggerHaptic } from "@/lib/haptics";
 import { useReducedMotion } from "@/lib/motion";
 import { rememberOnboarding } from "@/lib/useLaunchDestination";
-import { Colors, Intro, Radii, Spacing, TouchTargets, Typography } from "@/theme/tokens";
+import { Colors, Intro, Radii, Spacing, TouchTargets, TypeScale } from "@/theme/tokens";
 
 export default function Onboarding() {
   const [index, setIndex] = useState(0);
@@ -43,7 +43,9 @@ export default function Onboarding() {
       <GestureDetector gesture={swipe} touchAction="pan-y">
         <ScrollView style={s.viewport} contentContainerStyle={s.content}>
           <Animated.View key={slide.scene} entering={reduced ? undefined : FadeIn.duration(Intro.revealMs)} style={s.slide}>
-            <View style={s.art}><RideIllustration scene={slide.scene} /></View>
+            <Card variant="elevated" padded={false} style={s.art}>
+              <RideIllustration scene={slide.scene} />
+            </Card>
             <Text accessibilityRole="header" accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={s.title}>{slide.title}</Text>
             <Text numberOfLines={2} style={s.body}>{slide.body}</Text>
           </Animated.View>
@@ -62,11 +64,11 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.background },
   shell: { flex: 1, width: "100%", maxWidth: Intro.pageMax, alignSelf: "center", paddingHorizontal: Spacing.xxl },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: Spacing.sm },
-  brand: { ...Typography.title, color: Colors.lime },
+  brand: { ...TypeScale.title, color: Colors.lime },
   skip: { minWidth: TouchTargets.minTouch, minHeight: TouchTargets.minTouch, alignItems: "center", justifyContent: "center" },
   viewport: { flex: 1 }, content: { flexGrow: 1, justifyContent: "center", paddingVertical: Spacing.xl },
-  slide: { gap: Spacing.md }, art: { backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: Intro.line, borderRadius: Radii.card, aspectRatio: 1.4, width: "100%", maxHeight: Intro.illustrationMax, marginBottom: Spacing.lg },
-  title: Typography.hero, body: Typography.body,
+  slide: { gap: Spacing.md }, art: { aspectRatio: 1.4, width: "100%", maxHeight: Intro.illustrationMax, marginBottom: Spacing.lg, overflow: "hidden" },
+  title: { ...TypeScale.display, color: Colors.text }, body: { ...TypeScale.body, color: Colors.textSecondary },
   footer: { gap: Spacing.xxl, paddingBottom: Spacing.xl }, dots: { flexDirection: "row", gap: Spacing.sm, justifyContent: "center" },
   dot: { height: Intro.dot, width: Intro.dot, borderRadius: Radii.pill, backgroundColor: Colors.textMuted }, active: { width: Intro.activeDot, backgroundColor: Colors.lime },
 });
