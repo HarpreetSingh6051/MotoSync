@@ -47,6 +47,25 @@ export const Colors = {
   overlayDark: 'rgba(0, 0, 0, 0.80)',
 } as const
 
+export const ColorOverlays = {
+  limeSoft: 'rgba(214, 246, 111, 0.14)',
+  limeBorder: 'rgba(214, 246, 111, 0.35)',
+  limeGlow: 'rgba(214, 246, 111, 0.28)',
+  surfaceGlass: 'rgba(20, 38, 46, 0.84)',
+  cardGlass: 'rgba(23, 44, 52, 0.90)',
+  innerHighlight: 'rgba(255, 255, 255, 0.08)',
+  coralSoft: Colors.violetSoft,
+  coralBorder: Colors.violetBorder,
+} as const
+
+export const Gradients = {
+  heroCard: [Colors.cardHover, Colors.card, Colors.surface] as const,
+  livePack: [Colors.blueSoft, Colors.card] as const,
+  limeAction: [Colors.lime, Colors.lime] as const,
+  sosEmergency: [Colors.red, Colors.red] as const,
+  glassSheen: [Colors.borderLight, 'rgba(255, 255, 255, 0.02)'] as const,
+} as const
+
 export const Spacing = {
   none: 0,
   xxs: 2,
@@ -67,6 +86,7 @@ export const Radii = {
   button: 18,
   card: 24,
   cardLarge: 28,
+  sheet: 28,
   pill: 999,
   full: 9999,
 } as const
@@ -144,6 +164,53 @@ export const Typography = {
   },
 } as const
 
+export const TypeScale = {
+  display: {
+    fontFamily: 'Inter_800ExtraBold',
+    fontSize: 32,
+    lineHeight: 38,
+    letterSpacing: -0.6,
+    color: Colors.text,
+  },
+  title: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.3,
+    color: Colors.text,
+  },
+  headline: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 17,
+    lineHeight: 23,
+    color: Colors.text,
+  },
+  body: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 15,
+    lineHeight: 22,
+    color: Colors.textSecondary,
+  },
+  caption: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 12,
+    lineHeight: 16,
+    color: Colors.textMuted,
+  },
+  label: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.8,
+    color: Colors.textMuted,
+  },
+  metricTabular: {
+    fontFamily: 'SpaceGrotesk_700Bold',
+    fontVariant: ['tabular-nums'] as const,
+    color: Colors.text,
+  },
+} as const
+
 export const TouchTargets = {
   minTouch: 48,               // 48px+ accessibility minimum
   primaryButtonHeight: 56,    // Exactly 56px per spec
@@ -182,6 +249,20 @@ export const Shadows = {
     shadowRadius: 16,
     elevation: 6,
   },
+  limeGlow: {
+    shadowColor: Colors.lime,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    elevation: 8,
+  },
+  floatingBar: {
+    shadowColor: Colors.background,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.65,
+    shadowRadius: 24,
+    elevation: 16,
+  },
   cardAmbient: {
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 8 },
@@ -208,11 +289,20 @@ export const Motion = {
     mass: 1,
   },
   pressScale: 0.97,
+  tabPillSpring: {
+    damping: 18,
+    stiffness: 220,
+    mass: 0.75,
+  },
   durations: {
     fast: 150,
     normal: 250,
     slow: 400,
     splashDuration: 2500,
+    staggerMs: 45,
+    pulseMs: 1800,
+    shimmerMs: 1200,
+    radarSweepMs: 3200,
   },
 } as const
 
